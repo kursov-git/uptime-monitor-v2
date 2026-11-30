@@ -155,6 +155,13 @@ jobs:
       - name: Rust Agent Static Build (x86_64)
         run: apps/agent-rs/scripts/build-release.sh x86_64
 
+      - name: Rust Agent Smoke Test (static x86_64 binary)
+        working-directory: apps/agent-rs
+        run: |
+          file dist/x86_64/uptime-agent-rs
+          dist/x86_64/uptime-agent-rs --version
+          AGENT_BIN="$PWD/dist/x86_64/uptime-agent-rs" cargo test --locked --test runtime_mock -- --nocapture
+
       - name: Upload Rust Agent Binary
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
