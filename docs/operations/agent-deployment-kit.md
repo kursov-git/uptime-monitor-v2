@@ -19,7 +19,7 @@ Deploy one lightweight remote agent per host with:
 
 ## Files
 
-Repository assets:
+Repository assets (docker kit; the native Rust agent has its own section below):
 - `deployment/agent/docker-compose.agent.yml`
 - `deployment/agent/uptime-agent.service`
 - `deployment/agent/cloud-init-agent.yaml`
@@ -182,6 +182,68 @@ sudo -n bash -lc '
    - control plane shows the agent `ONLINE`
 
 This replaces the old native systemd unit with the docker/systemd unit while preserving the existing token and server URL.
+
+## Native Rust Agent (no Docker)
+
+Status: implemented in `apps/agent-rs/` and tested on pi2 (aarch64) against a
+mock and a real local control plane; **not deployed to any host yet**. The
+docker kit above stays the production path until a host is migrated on purpose.
+
+Same protocol, same env variables, same checks as the TS agent; one static
+binary, no Node.js, no Docker, ~3 MB RSS (measurements and the list of known
+differences: `apps/agent-rs/README.md`).
+
+Repository assets:
+- `apps/agent-rs/` — crate, tests, `scripts/build-release.sh`
+- `deployment/agent/uptime-agent-rs.service` — hardened systemd unit
+  (`DynamicUser`, `ProtectSystem=strict`, `MemoryMax=128M`, `Conflicts=uptime-agent.service`)
+
+### Build
+
+On a host of the target architecture (pi2 builds aarch64):
+
+```bash
+cd apps/agent-rs
+scripts/build-release.sh            # -> dist/<arch>/uptime-agent-rs + .sha256
+```
+
+x86_64 (`retzor-nl`) needs an x86_64 build host or the `agent-rs` CI job
+artifact `uptime-agent-rs-x86_64`: `ring` needs a C compiler for the target and
+pi2 has no x86_64 cross toolchain.
+
+### Install (manual, as root on the agent host)
+
+```bash
+install -m 0755 uptime-agent-rs /usr/local/bin/uptime-agent-rs
+install -m 0600 /dev/null /etc/uptime-agent-rs.env      # root:root 0600
+# MAIN_SERVER_URL=..., AGENT_TOKEN=..., ENCRYPTION_KEY_1=... (same keys as the docker .env)
+install -m 0644 deployment/agent/uptime-agent-rs.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now uptime-agent-rs
+```
+
+### Switching a docker-agent host to the native agent
+
+Both units must never run with the same `AGENT_TOKEN`: every check would run
+twice. The native unit declares `Conflicts=uptime-agent.service`, so starting it
+stops the docker unit.
+
+1. copy `AGENT_TOKEN`, `MAIN_SERVER_URL`, `ENCRYPTION_KEY_1` and tuning values
+   from `/opt/uptime-agent/.env` into `/etc/uptime-agent-rs.env`;
+2. `systemctl disable --now uptime-agent && systemctl enable --now uptime-agent-rs`;
+3. verify: `journalctl -u uptime-agent-rs -n 50` shows `Loaded N jobs`, the
+   control plane shows the agent `ONLINE`, new results arrive.
+
+Rollback: `systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`
+(the docker files under `/opt/uptime-agent` are left untouched by the switch).
+
+### Runtime checks
+
+```bash
+systemctl status uptime-agent-rs
+journalctl -u uptime-agent-rs -n 100
+uptime-agent-rs --version
+```
 
 ## Security And Hardening
 

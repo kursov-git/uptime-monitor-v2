@@ -1,0 +1,659 @@
+{
+  "_comment": "Shared parity fixtures: apps/agent/test/parity-fixtures.test.ts (TS reference) and apps/agent-rs/tests/parity_fixtures.rs (Rust port). The encryption key below is a public test constant, not a deployment secret. Ciphertexts were produced with Node crypto (aes-256-gcm) in the server's enc:<iv>:<tag>:<cipher> format.",
+  "sseEvents": [
+    {
+      "raw": ": keepalive",
+      "expected": null
+    },
+    {
+      "raw": ":heartbeat",
+      "expected": null
+    },
+    {
+      "raw": "",
+      "expected": null
+    },
+    {
+      "raw": "id: 42\nevent: agent.command\ndata: {\"command\":\"RESYNC_JOBS\"}",
+      "expected": {
+        "lastEventId": 42,
+        "event": "agent.command",
+        "payload": {
+          "command": "RESYNC_JOBS"
+        }
+      }
+    },
+    {
+      "raw": "event: connected\ndata: {\"status\":\"ok\"}",
+      "expected": {
+        "lastEventId": null,
+        "event": "connected",
+        "payload": {
+          "status": "ok"
+        }
+      }
+    },
+    {
+      "raw": "event: agent.command\ndata: {oops",
+      "expected": {
+        "lastEventId": null,
+        "event": "agent.command",
+        "payload": null
+      }
+    },
+    {
+      "raw": "data: {\"a\":\ndata: 1}",
+      "expected": {
+        "lastEventId": null,
+        "event": "message",
+        "payload": {
+          "a": 1
+        }
+      }
+    },
+    {
+      "raw": "id: abc\nevent: x",
+      "expected": {
+        "lastEventId": null,
+        "event": "x",
+        "payload": null
+      }
+    },
+    {
+      "raw": "id: 7",
+      "expected": {
+        "lastEventId": 7,
+        "event": "message",
+        "payload": null
+      }
+    },
+    {
+      "raw": "id:12xyz\nevent:monitor.upsert\ndata:{\"monitorId\":\"m\"}",
+      "expected": {
+        "lastEventId": 12,
+        "event": "monitor.upsert",
+        "payload": {
+          "monitorId": "m"
+        }
+      }
+    }
+  ],
+  "resync": [
+    {
+      "event": "agent.command",
+      "payload": {
+        "command": "RESYNC_JOBS"
+      },
+      "expected": true
+    },
+    {
+      "event": "agent.command",
+      "payload": {
+        "command": "PING"
+      },
+      "expected": false
+    },
+    {
+      "event": "agent.command",
+      "payload": null,
+      "expected": false
+    },
+    {
+      "event": "monitor.upsert",
+      "payload": null,
+      "expected": true
+    },
+    {
+      "event": "monitor.delete",
+      "payload": {
+        "monitorId": "m"
+      },
+      "expected": true
+    },
+    {
+      "event": "connected",
+      "payload": {
+        "status": "ok"
+      },
+      "expected": false
+    }
+  ],
+  "sseBackoff": [
+    {
+      "attempt": 0,
+      "random": 0,
+      "expected": 2000
+    },
+    {
+      "attempt": 1,
+      "random": 0,
+      "expected": 2000
+    },
+    {
+      "attempt": 2,
+      "random": 0,
+      "expected": 4000
+    },
+    {
+      "attempt": 3,
+      "random": 0.9,
+      "expected": 8450
+    },
+    {
+      "attempt": 4,
+      "random": 1,
+      "expected": 16500
+    },
+    {
+      "attempt": 5,
+      "random": 0.5,
+      "expected": 30000
+    },
+    {
+      "attempt": 10,
+      "random": 0.9,
+      "expected": 30000
+    },
+    {
+      "attempt": 1,
+      "random": 2,
+      "expected": 2500
+    },
+    {
+      "attempt": 1,
+      "random": -1,
+      "expected": 2000
+    }
+  ],
+  "checkInputs": [
+    {
+      "name": "runtime defaults",
+      "job": {
+        "monitorId": "monitor-1",
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "method": "POST",
+        "intervalSeconds": 60,
+        "timeoutMs": 7500,
+        "expectedStatus": 204,
+        "expectedBody": null
+      },
+      "authPayload": "token=abc",
+      "allowPrivate": true,
+      "expected": {
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "dnsRecordType": "A",
+        "method": "POST",
+        "timeoutSeconds": 8,
+        "expectedStatus": 204,
+        "expectedBody": null,
+        "requestBody": null,
+        "bodyAssertionType": "AUTO",
+        "bodyAssertionPath": null,
+        "headers": null,
+        "authMethod": "NONE",
+        "authUrl": null,
+        "authPayload": "token=abc",
+        "authTokenRegex": null,
+        "sslExpiryEnabled": false,
+        "sslExpiryThresholdDays": 14,
+        "allowPrivateTargets": true
+      }
+    },
+    {
+      "name": "empty strings fall back like JS ||",
+      "job": {
+        "monitorId": "monitor-1",
+        "type": "DNS",
+        "url": "https://example.test/health",
+        "method": "POST",
+        "intervalSeconds": 60,
+        "timeoutMs": 7001,
+        "expectedStatus": 204,
+        "expectedBody": null,
+        "dnsRecordType": "",
+        "bodyAssertionType": "",
+        "requestBody": "",
+        "headers": "",
+        "authMethod": "",
+        "authUrl": "",
+        "authTokenRegex": "",
+        "sslExpiryThresholdDays": 0,
+        "sslExpiryEnabled": true
+      },
+      "authPayload": null,
+      "allowPrivate": false,
+      "expected": {
+        "type": "DNS",
+        "url": "https://example.test/health",
+        "dnsRecordType": "A",
+        "method": "POST",
+        "timeoutSeconds": 8,
+        "expectedStatus": 204,
+        "expectedBody": null,
+        "requestBody": null,
+        "bodyAssertionType": "AUTO",
+        "bodyAssertionPath": null,
+        "headers": null,
+        "authMethod": "NONE",
+        "authUrl": null,
+        "authPayload": null,
+        "authTokenRegex": null,
+        "sslExpiryEnabled": true,
+        "sslExpiryThresholdDays": 14,
+        "allowPrivateTargets": false
+      }
+    },
+    {
+      "name": "explicit values pass through",
+      "job": {
+        "monitorId": "monitor-1",
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "method": "POST",
+        "intervalSeconds": 60,
+        "timeoutMs": 3000,
+        "expectedStatus": 204,
+        "expectedBody": "ok",
+        "dnsRecordType": "MX",
+        "requestBody": "{\"a\":1}",
+        "bodyAssertionType": "JSON_PATH_EQUALS",
+        "bodyAssertionPath": "data.status",
+        "headers": "{\"X-Test\":\"1\"}",
+        "authMethod": "FORM_LOGIN",
+        "authUrl": "https://example.test/login",
+        "authTokenRegex": "token=(\\w+)",
+        "sslExpiryEnabled": true,
+        "sslExpiryThresholdDays": 30
+      },
+      "authPayload": "{\"username\":\"u\"}",
+      "allowPrivate": false,
+      "expected": {
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "dnsRecordType": "MX",
+        "method": "POST",
+        "timeoutSeconds": 3,
+        "expectedStatus": 204,
+        "expectedBody": "ok",
+        "requestBody": "{\"a\":1}",
+        "bodyAssertionType": "JSON_PATH_EQUALS",
+        "bodyAssertionPath": "data.status",
+        "headers": "{\"X-Test\":\"1\"}",
+        "authMethod": "FORM_LOGIN",
+        "authUrl": "https://example.test/login",
+        "authPayload": "{\"username\":\"u\"}",
+        "authTokenRegex": "token=(\\w+)",
+        "sslExpiryEnabled": true,
+        "sslExpiryThresholdDays": 30,
+        "allowPrivateTargets": false
+      }
+    }
+  ],
+  "bufferedResults": [
+    {
+      "name": "with ssl meta",
+      "job": {
+        "monitorId": "monitor-1",
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "method": "POST",
+        "intervalSeconds": 60,
+        "timeoutMs": 7500,
+        "expectedStatus": 204,
+        "expectedBody": null
+      },
+      "result": {
+        "isUp": false,
+        "responseTimeMs": 321,
+        "statusCode": 503,
+        "error": "service unavailable",
+        "ssl": {
+          "expiresAt": "2026-07-01T00:00:00.000Z",
+          "daysRemaining": 20,
+          "issuer": "Example CA",
+          "subject": "example.test"
+        }
+      },
+      "checkedAt": "2026-06-11T12:00:00.000Z",
+      "idempotencyKey": "key-1",
+      "expected": {
+        "idempotencyKey": "key-1",
+        "monitorId": "monitor-1",
+        "checkedAt": "2026-06-11T12:00:00.000Z",
+        "isUp": false,
+        "responseTimeMs": 321,
+        "statusCode": 503,
+        "error": "service unavailable",
+        "meta": {
+          "ssl": {
+            "expiresAt": "2026-07-01T00:00:00.000Z",
+            "daysRemaining": 20,
+            "issuer": "Example CA",
+            "subject": "example.test"
+          }
+        }
+      }
+    },
+    {
+      "name": "without ssl meta",
+      "job": {
+        "monitorId": "monitor-1",
+        "type": "HTTP",
+        "url": "https://example.test/health",
+        "method": "POST",
+        "intervalSeconds": 60,
+        "timeoutMs": 7500,
+        "expectedStatus": 204,
+        "expectedBody": null
+      },
+      "result": {
+        "isUp": true,
+        "responseTimeMs": 12,
+        "statusCode": null,
+        "error": null,
+        "ssl": null
+      },
+      "checkedAt": "2026-06-11T12:00:01.000Z",
+      "idempotencyKey": "key-2",
+      "expected": {
+        "idempotencyKey": "key-2",
+        "monitorId": "monitor-1",
+        "checkedAt": "2026-06-11T12:00:01.000Z",
+        "isUp": true,
+        "responseTimeMs": 12,
+        "statusCode": null,
+        "error": null
+      }
+    }
+  ],
+  "decrypt": [
+    {
+      "name": "server format (16-byte IV), fallback key",
+      "ciphertext": "enc:a0a1a2a3a4a5a6a7a8a9aaabacadaeaf:2ca2593c087cd51d7c86a388438bb07c:518156cf7dbfa317aefb3d8bcf64ffffe02061555c4430df8e6505c47d171ca57c524210e6a4d0cf8a2b4d",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": "{\"username\":\"probe\",\"password\":\"pässword\"}"
+    },
+    {
+      "name": "12-byte IV, versioned key",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 2,
+      "keys": {
+        "byVersion": {
+          "2": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        },
+        "fallback": null
+      },
+      "expected": "grant_type=client_credentials"
+    },
+    {
+      "name": "versioned key wins over fallback",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 2,
+      "keys": {
+        "byVersion": {
+          "2": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+        },
+        "fallback": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "expected": "grant_type=client_credentials"
+    },
+    {
+      "name": "missing version uses fallback",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 3,
+      "keys": {
+        "byVersion": {
+          "2": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": "grant_type=client_credentials"
+    },
+    {
+      "name": "wrong key returns ciphertext",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "expected": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f"
+    },
+    {
+      "name": "tampered tag returns ciphertext",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:2822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": "enc:b0b1b2b3b4b5b6b7b8b9babb:2822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f"
+    },
+    {
+      "name": "no key returns ciphertext",
+      "ciphertext": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": null
+      },
+      "expected": "enc:b0b1b2b3b4b5b6b7b8b9babb:1822c8ff759bab758f8f955786b7fcc9:fe273bc59892cf26379daac1a134edacf0632aa0704aea5b2aa7e39d2f"
+    },
+    {
+      "name": "plaintext passes through",
+      "ciphertext": "user:pass",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": "user:pass"
+    },
+    {
+      "name": "malformed enc passes through",
+      "ciphertext": "enc:abc:def",
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": "enc:abc:def"
+    },
+    {
+      "name": "null stays null",
+      "ciphertext": null,
+      "keyVersion": 1,
+      "keys": {
+        "byVersion": {},
+        "fallback": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
+      },
+      "expected": null
+    }
+  ],
+  "config": [
+    {
+      "name": "defaults and trailing slash",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test/",
+        "AGENT_TOKEN": "agent-token"
+      },
+      "expected": {
+        "mainServerUrl": "https://uptime.example.test",
+        "agentToken": "agent-token",
+        "httpTimeoutMs": 7000,
+        "bufferMax": 200,
+        "resultMaxBatch": 50,
+        "maxConcurrency": 6,
+        "allowPrivateMonitorTargets": false,
+        "encryptionKeysByVersion": {},
+        "fallbackEncryptionKey": null
+      }
+    },
+    {
+      "name": "tuning values",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "AGENT_HTTP_TIMEOUT_MS": "10000",
+        "AGENT_BUFFER_MAX": "1e3",
+        "AGENT_RESULT_MAX_BATCH": " 500 ",
+        "AGENT_MAX_CONCURRENCY": "0x0c",
+        "ALLOW_PRIVATE_MONITOR_TARGETS": "true"
+      },
+      "expected": {
+        "mainServerUrl": "https://uptime.example.test",
+        "agentToken": "t",
+        "httpTimeoutMs": 10000,
+        "bufferMax": 1000,
+        "resultMaxBatch": 500,
+        "maxConcurrency": 12,
+        "allowPrivateMonitorTargets": true,
+        "encryptionKeysByVersion": {},
+        "fallbackEncryptionKey": null
+      }
+    },
+    {
+      "name": "private flag is exact 'true'",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "ALLOW_PRIVATE_MONITOR_TARGETS": "TRUE"
+      },
+      "expected": {
+        "mainServerUrl": "https://uptime.example.test",
+        "agentToken": "t",
+        "httpTimeoutMs": 7000,
+        "bufferMax": 200,
+        "resultMaxBatch": 50,
+        "maxConcurrency": 6,
+        "allowPrivateMonitorTargets": false,
+        "encryptionKeysByVersion": {},
+        "fallbackEncryptionKey": null
+      }
+    },
+    {
+      "name": "versioned and fallback keys",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "ENCRYPTION_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ENCRYPTION_KEY_2": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "ENCRYPTION_KEY_01": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "ENCRYPTION_KEY_3": ""
+      },
+      "expected": {
+        "mainServerUrl": "https://uptime.example.test",
+        "agentToken": "t",
+        "httpTimeoutMs": 7000,
+        "bufferMax": 200,
+        "resultMaxBatch": 50,
+        "maxConcurrency": 6,
+        "allowPrivateMonitorTargets": false,
+        "encryptionKeysByVersion": {
+          "1": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "2": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "fallbackEncryptionKey": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "name": "malformed versioned key",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "ENCRYPTION_KEY_1": "not-hex"
+      },
+      "error": "ENCRYPTION_KEY_1 must be a 64-character hex string"
+    },
+    {
+      "name": "malformed fallback key",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "ENCRYPTION_KEY": "not-hex"
+      },
+      "error": "ENCRYPTION_KEY must be a 64-character hex string"
+    },
+    {
+      "name": "non-positive key version",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "ENCRYPTION_KEY_0": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "error": "ENCRYPTION_KEY_0 must use a positive key version"
+    },
+    {
+      "name": "missing token",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test"
+      },
+      "error": ""
+    },
+    {
+      "name": "empty token",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": ""
+      },
+      "error": ""
+    },
+    {
+      "name": "missing url",
+      "env": {
+        "AGENT_TOKEN": "t"
+      },
+      "error": ""
+    },
+    {
+      "name": "invalid url",
+      "env": {
+        "MAIN_SERVER_URL": "not a url",
+        "AGENT_TOKEN": "t"
+      },
+      "error": ""
+    },
+    {
+      "name": "empty numeric value",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "AGENT_BUFFER_MAX": ""
+      },
+      "error": ""
+    },
+    {
+      "name": "zero numeric value",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "AGENT_MAX_CONCURRENCY": "0"
+      },
+      "error": ""
+    },
+    {
+      "name": "fractional numeric value",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "AGENT_HTTP_TIMEOUT_MS": "1.5"
+      },
+      "error": ""
+    },
+    {
+      "name": "non-numeric value",
+      "env": {
+        "MAIN_SERVER_URL": "https://uptime.example.test",
+        "AGENT_TOKEN": "t",
+        "AGENT_RESULT_MAX_BATCH": "lots"
+      },
+      "error": ""
+    }
+  ]
+}

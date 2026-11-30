@@ -1,0 +1,55 @@
+# Native Rust agent (apps/agent-rs): one static binary, no Docker, no Node.js.
+# Install: docs/operations/agent-deployment-kit.md, "Native Rust Agent".
+#
+# The env file is read by systemd as root before privileges are dropped, so it
+# stays root:root 0600 and the agent runs as an unprivileged dynamic user.
+# Never run this unit and the docker-based uptime-agent.service with the same
+# AGENT_TOKEN: both would execute every check (Conflicts= enforces it on one host).
+
+[Unit]
+Description=Uptime Monitor Agent (native Rust binary)
+Documentation=https://github.com/kursov-git/uptime-monitor-v2/blob/main/apps/agent-rs/README.md
+Wants=network-online.target
+After=network-online.target
+Conflicts=uptime-agent.service
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/uptime-agent-rs.env
+ExecStart=/usr/local/bin/uptime-agent-rs
+Restart=always
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+DynamicUser=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+# Measured RSS is ~3-5 MB (apps/agent-rs/README.md); the caps only stop runaways.
+MemoryMax=128M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

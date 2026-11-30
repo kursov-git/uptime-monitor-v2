@@ -1,0 +1,477 @@
+{
+  "_comment": "Shared parity fixtures: packages/checker/test/parity-fixtures.test.ts (TS reference) and apps/agent-rs/tests/parity_fixtures.rs (Rust port) both assert every case. rawBody is the HTTP response text; both sides apply axios' default response transform (strip BOM, JSON.parse when it parses) before evaluateBodyAssertion.",
+  "cases": [
+    {
+      "name": "no expected body",
+      "rawBody": "anything",
+      "expectedBody": null,
+      "type": null,
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "NONE ignores expected",
+      "rawBody": "anything",
+      "expectedBody": "zzz",
+      "type": "NONE",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "contains hit",
+      "rawBody": "service ready",
+      "expectedBody": "ready",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "contains miss",
+      "rawBody": "service down",
+      "expectedBody": "ready",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": "Body does not contain: ready"
+    },
+    {
+      "name": "regex hit",
+      "rawBody": "service ready",
+      "expectedBody": "^service",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex miss",
+      "rawBody": "service ready",
+      "expectedBody": "^ready",
+      "type": "REGEX",
+      "path": null,
+      "expected": "Body does not match regex: ^ready"
+    },
+    {
+      "name": "regex invalid",
+      "rawBody": "service ready",
+      "expectedBody": "[",
+      "type": "REGEX",
+      "path": null,
+      "expected": "Invalid regex: ["
+    },
+    {
+      "name": "regex lookahead (ECMAScript syntax)",
+      "rawBody": "status=ready;",
+      "expectedBody": "^(?=.*ready)status",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex backreference",
+      "rawBody": "abab",
+      "expectedBody": "(ab)\\1",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "auto via null type",
+      "rawBody": "build 1234 ok",
+      "expectedBody": "\\d{4}",
+      "type": null,
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "auto miss",
+      "rawBody": "build ok",
+      "expectedBody": "\\d{4}",
+      "type": "AUTO",
+      "path": null,
+      "expected": "Body does not match pattern: \\d{4}"
+    },
+    {
+      "name": "auto invalid regex falls back to contains (hit)",
+      "rawBody": "list [",
+      "expectedBody": "[",
+      "type": "AUTO",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "auto invalid regex falls back to contains (miss)",
+      "rawBody": "list",
+      "expectedBody": "[",
+      "type": "AUTO",
+      "path": null,
+      "expected": "Body does not contain: ["
+    },
+    {
+      "name": "unknown type behaves like AUTO",
+      "rawBody": "abc",
+      "expectedBody": "b",
+      "type": "FOO",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "contains sees re-serialized JSON",
+      "rawBody": "{ \"a\" : 1.0, \"b\": [1, 2] }",
+      "expectedBody": "{\"a\":1,\"b\":[1,2]}",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "contains misses original JSON whitespace",
+      "rawBody": "{ \"a\" : 1 }",
+      "expectedBody": "\"a\" : 1",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": "Body does not contain: \"a\" : 1"
+    },
+    {
+      "name": "JSON key order follows JS (integer keys first)",
+      "rawBody": "{\"b\":1,\"1\":2}",
+      "expectedBody": "{\"1\":2,\"b\":1}",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "JSON string body is plain text",
+      "rawBody": "\"hello world\"",
+      "expectedBody": "\"hello",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": "Body does not contain: \"hello"
+    },
+    {
+      "name": "JSON string body contains",
+      "rawBody": "\"hello world\"",
+      "expectedBody": "hello world",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "BOM stripped before JSON parse",
+      "rawBody": "﻿{\"a\":1}",
+      "expectedBody": "1",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a",
+      "expected": null
+    },
+    {
+      "name": "json path equals",
+      "rawBody": "{\"data\":{\"status\":\"ready\"}}",
+      "expectedBody": "ready",
+      "type": "JSON_PATH_EQUALS",
+      "path": "data.status",
+      "expected": null
+    },
+    {
+      "name": "json path equals mismatch",
+      "rawBody": "{\"data\":{\"status\":\"down\"}}",
+      "expectedBody": "ready",
+      "type": "JSON_PATH_EQUALS",
+      "path": "data.status",
+      "expected": "JSON path data.status expected ready, got down"
+    },
+    {
+      "name": "json path contains with index",
+      "rawBody": "{\"data\":{\"items\":[{\"name\":\"primary-api\"}]}}",
+      "expectedBody": "primary",
+      "type": "JSON_PATH_CONTAINS",
+      "path": "data.items[0].name",
+      "expected": null
+    },
+    {
+      "name": "json path contains miss",
+      "rawBody": "{\"items\":[{\"name\":\"api\"}]}",
+      "expectedBody": "db",
+      "type": "JSON_PATH_CONTAINS",
+      "path": "items.0.name",
+      "expected": "JSON path items.0.name does not contain: db"
+    },
+    {
+      "name": "json path nested index",
+      "rawBody": "{\"a\":[[1,2],[3]]}",
+      "expectedBody": "3",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a[1][0]",
+      "expected": null
+    },
+    {
+      "name": "json path number formatting",
+      "rawBody": "{\"n\":1.50}",
+      "expectedBody": "1.5",
+      "type": "JSON_PATH_EQUALS",
+      "path": "n",
+      "expected": null
+    },
+    {
+      "name": "json path bool",
+      "rawBody": "{\"ok\":true}",
+      "expectedBody": "true",
+      "type": "JSON_PATH_EQUALS",
+      "path": "ok",
+      "expected": null
+    },
+    {
+      "name": "json path null value",
+      "rawBody": "{\"v\":null}",
+      "expectedBody": "null",
+      "type": "JSON_PATH_EQUALS",
+      "path": "v",
+      "expected": null
+    },
+    {
+      "name": "json path object value",
+      "rawBody": "{\"v\":{\"x\": 1}}",
+      "expectedBody": "{\"x\":1}",
+      "type": "JSON_PATH_EQUALS",
+      "path": "v",
+      "expected": null
+    },
+    {
+      "name": "json path array length",
+      "rawBody": "{\"items\":[1,2,3]}",
+      "expectedBody": "3",
+      "type": "JSON_PATH_EQUALS",
+      "path": "items.length",
+      "expected": null
+    },
+    {
+      "name": "json path out of range",
+      "rawBody": "{\"items\":[1]}",
+      "expectedBody": "1",
+      "type": "JSON_PATH_EQUALS",
+      "path": "items[5]",
+      "expected": "JSON path not found: items[5]"
+    },
+    {
+      "name": "json path through null",
+      "rawBody": "{\"a\":null}",
+      "expectedBody": "x",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a.b",
+      "expected": "JSON path not found: a.b"
+    },
+    {
+      "name": "json path not found",
+      "rawBody": "{\"data\":{}}",
+      "expectedBody": "ready",
+      "type": "JSON_PATH_EQUALS",
+      "path": "data.status",
+      "expected": "JSON path not found: data.status"
+    },
+    {
+      "name": "json path trims path",
+      "rawBody": "{\"a\":{\"b\":\"x\"}}",
+      "expectedBody": "x",
+      "type": "JSON_PATH_EQUALS",
+      "path": "  a . b  ",
+      "expected": null
+    },
+    {
+      "name": "json path requires path",
+      "rawBody": "{\"ok\":true}",
+      "expectedBody": "ready",
+      "type": "JSON_PATH_EQUALS",
+      "path": null,
+      "expected": "JSON path assertion requires a path"
+    },
+    {
+      "name": "json path on text",
+      "rawBody": "not-json",
+      "expectedBody": "ready",
+      "type": "JSON_PATH_EQUALS",
+      "path": "data.status",
+      "expected": "Response body is not valid JSON for JSON path assertion"
+    },
+    {
+      "name": "json path on number body",
+      "rawBody": "42",
+      "expectedBody": "42",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a",
+      "expected": "Response body is not valid JSON for JSON path assertion"
+    },
+    {
+      "name": "json path on JSON null body",
+      "rawBody": "null",
+      "expectedBody": "x",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a",
+      "expected": "Response body is not valid JSON for JSON path assertion"
+    },
+    {
+      "name": "json path on root array",
+      "rawBody": "[{\"id\":7}]",
+      "expectedBody": "7",
+      "type": "JSON_PATH_EQUALS",
+      "path": "[0].id",
+      "expected": null
+    },
+    {
+      "name": "contains on number body",
+      "rawBody": "42",
+      "expectedBody": "42",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "empty body",
+      "rawBody": "",
+      "expectedBody": "x",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": "Body does not contain: x"
+    },
+    {
+      "name": "regex dot is one UTF-16 code unit (astral char fails ^.$)",
+      "rawBody": "😀",
+      "expectedBody": "^.$",
+      "type": "REGEX",
+      "path": null,
+      "expected": "Body does not match regex: ^.$"
+    },
+    {
+      "name": "regex two code units match an astral char",
+      "rawBody": "😀",
+      "expectedBody": "^..$",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex class with astral char is two code units",
+      "rawBody": "😀",
+      "expectedBody": "^[😀]$",
+      "type": "REGEX",
+      "path": null,
+      "expected": "Body does not match regex: ^[😀]$"
+    },
+    {
+      "name": "regex \\w is ASCII-only",
+      "rawBody": "é",
+      "expectedBody": "^\\w$",
+      "type": "AUTO",
+      "path": null,
+      "expected": "Body does not match pattern: ^\\w$"
+    },
+    {
+      "name": "JSON with escaped lone surrogate is still JSON",
+      "rawBody": "{\"status\":\"ok\",\"text\":\"\\ud800\"}",
+      "expectedBody": "ok",
+      "type": "JSON_PATH_EQUALS",
+      "path": "status",
+      "expected": null
+    },
+    {
+      "name": "lone surrogate re-serialized as escape",
+      "rawBody": "{\"t\":\"\\udc00x\"}",
+      "expectedBody": "\"\\udc00x\"",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "escaped surrogate pair becomes the character",
+      "rawBody": "{\"t\":\"\\ud83d\\ude00\"}",
+      "expectedBody": "{\"t\":\"😀\"}",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "number overflow parses to Infinity, stringifies to null",
+      "rawBody": "{\"value\":1e400}",
+      "expectedBody": "null",
+      "type": "JSON_PATH_EQUALS",
+      "path": "value",
+      "expected": null
+    },
+    {
+      "name": "JS number formatting after parse",
+      "rawBody": "{\"n\":1E2,\"m\":-0,\"k\":0.1e-6,\"big\":12345678901234567890}",
+      "expectedBody": "{\"n\":100,\"m\":0,\"k\":1e-7,\"big\":12345678901234567000}",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "duplicate keys keep first position and last value",
+      "rawBody": "{\"a\":1,\"b\":2,\"a\":3}",
+      "expectedBody": "{\"a\":3,\"b\":2}",
+      "type": "CONTAINS",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "json path contains astral char",
+      "rawBody": "{\"s\":\"a😀b\"}",
+      "expectedBody": "😀",
+      "type": "JSON_PATH_CONTAINS",
+      "path": "s",
+      "expected": null
+    },
+    {
+      "name": "invalid JSON escape stays text",
+      "rawBody": "{\"a\":\"\\x\"}",
+      "expectedBody": "a",
+      "type": "JSON_PATH_EQUALS",
+      "path": "a",
+      "expected": "Response body is not valid JSON for JSON path assertion"
+    },
+    {
+      "name": "regex literal astral char matches",
+      "rawBody": "😀",
+      "expectedBody": "😀",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex literal astral char with quantifier",
+      "rawBody": "😀",
+      "expectedBody": "^😀+$",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex class of astral halves with +",
+      "rawBody": "😀",
+      "expectedBody": "^[😀]+$",
+      "type": "REGEX",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "auto literal astral substring",
+      "rawBody": "a😀b",
+      "expectedBody": "😀b$",
+      "type": "AUTO",
+      "path": null,
+      "expected": null
+    },
+    {
+      "name": "regex literal astral mismatch",
+      "rawBody": "😃",
+      "expectedBody": "^😀$",
+      "type": "REGEX",
+      "path": null,
+      "expected": "Body does not match regex: ^😀$"
+    },
+    {
+      "name": "signed unicode escape is not JSON",
+      "rawBody": "{\"status\":\"\\u+123\"}",
+      "expectedBody": "x",
+      "type": "JSON_PATH_EQUALS",
+      "path": "status",
+      "expected": "Response body is not valid JSON for JSON path assertion"
+    }
+  ]
+}

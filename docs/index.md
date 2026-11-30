@@ -27,6 +27,9 @@ Current source-of-truth documents:
 - `docs/architecture/agent-protocol-compatibility.md`
 - `docs/architecture/ui-design-system.md`
 
+Source-of-truth documents that live beside the code:
+- `apps/agent-rs/README.md` — native Rust agent: parity map to the TS agent, build, tests, measurements, known differences
+
 Use this section for:
 - runtime model
 - execution flow
@@ -41,7 +44,7 @@ Live operational truth for production and managed hosts.
 Current source-of-truth documents:
 - `docs/operations/production-topology.md`
 - `docs/operations/runbook.md`
-- `docs/operations/agent-deployment-kit.md`
+- `docs/operations/agent-deployment-kit.md` (docker kit and the native Rust agent)
 - `docs/operations/changelog-operations.md`
 - `docs/operations/umami-synthetic-analytics.md`
 - `docs/operations/returning-to-project.md`

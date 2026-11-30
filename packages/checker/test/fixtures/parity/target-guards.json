@@ -1,0 +1,299 @@
+{
+  "_comment": "Shared parity fixtures for packages/checker/src/targetGuards.ts and apps/agent-rs/src/checker/guards.rs. 'expectedRust' marks a deliberate divergence: the TS guard does not inspect bracketed IPv6 literals (net.isIP('[::1]') === 0, lookup of '[::1]' fails silently), the Rust guard blocks them.",
+  "urlReasons": [
+    {
+      "url": "http://127.0.0.1/internal",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "http://127.0.0.1/internal",
+      "allowPrivate": true,
+      "expected": null
+    },
+    {
+      "url": "http://localhost:3000/",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "http://api.localhost/",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "http://LOCALHOST./",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "http://10.1.2.3/",
+      "allowPrivate": false,
+      "expected": "rfc1918-private"
+    },
+    {
+      "url": "http://172.16.0.1/",
+      "allowPrivate": false,
+      "expected": "rfc1918-private"
+    },
+    {
+      "url": "http://172.31.255.255/",
+      "allowPrivate": false,
+      "expected": "rfc1918-private"
+    },
+    {
+      "url": "http://172.32.0.1/",
+      "allowPrivate": false,
+      "expected": null
+    },
+    {
+      "url": "http://192.168.1.1/",
+      "allowPrivate": false,
+      "expected": "rfc1918-private"
+    },
+    {
+      "url": "http://169.254.169.254/latest/meta-data",
+      "allowPrivate": false,
+      "expected": "metadata"
+    },
+    {
+      "url": "http://169.254.1.1/",
+      "allowPrivate": false,
+      "expected": "link-local"
+    },
+    {
+      "url": "http://metadata.google.internal/",
+      "allowPrivate": false,
+      "expected": "metadata"
+    },
+    {
+      "url": "https://example.com/health",
+      "allowPrivate": false,
+      "expected": null
+    },
+    {
+      "url": "http://2130706433/",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "http://0x7f.0.0.1/",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "tcp://127.0.0.1:22",
+      "allowPrivate": false,
+      "expected": "loopback"
+    },
+    {
+      "url": "dns://10.0.0.53",
+      "allowPrivate": false,
+      "expected": "rfc1918-private"
+    },
+    {
+      "url": "http://8.8.8.8/",
+      "allowPrivate": false,
+      "expected": null
+    },
+    {
+      "url": "http://[::1]/",
+      "allowPrivate": false,
+      "expected": null,
+      "expectedRust": "loopback"
+    },
+    {
+      "url": "http://[fd00::1]/",
+      "allowPrivate": false,
+      "expected": null,
+      "expectedRust": "rfc4193-private"
+    },
+    {
+      "url": "http://[fe80::1]/",
+      "allowPrivate": false,
+      "expected": null,
+      "expectedRust": "link-local"
+    },
+    {
+      "url": "http://[::ffff:127.0.0.1]/",
+      "allowPrivate": false,
+      "expected": null,
+      "expectedRust": "loopback"
+    },
+    {
+      "url": "http://[2001:db8::1]/",
+      "allowPrivate": false,
+      "expected": null
+    }
+  ],
+  "addressReasons": [
+    {
+      "address": "::1",
+      "expected": "loopback"
+    },
+    {
+      "address": "::",
+      "expected": "link-local"
+    },
+    {
+      "address": "fe80::1",
+      "expected": "link-local"
+    },
+    {
+      "address": "FE80::1",
+      "expected": "link-local"
+    },
+    {
+      "address": "febf::1",
+      "expected": "link-local"
+    },
+    {
+      "address": "fd12:3456::1",
+      "expected": "rfc4193-private"
+    },
+    {
+      "address": "fc00::",
+      "expected": "rfc4193-private"
+    },
+    {
+      "address": "::ffff:10.0.0.1",
+      "expected": "rfc1918-private"
+    },
+    {
+      "address": "::ffff:127.0.0.1",
+      "expected": "loopback"
+    },
+    {
+      "address": "2001:db8::1",
+      "expected": null
+    },
+    {
+      "address": "8.8.8.8",
+      "expected": null
+    },
+    {
+      "address": "127.0.0.53",
+      "expected": "loopback"
+    },
+    {
+      "address": "169.254.169.254",
+      "expected": "metadata"
+    },
+    {
+      "address": "not-an-ip",
+      "expected": null
+    },
+    {
+      "address": "01.2.3.4",
+      "expected": null
+    }
+  ],
+  "targetChecks": [
+    {
+      "name": "hostname resolving to private address",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://private.example.com/health"
+        }
+      ],
+      "lookup": {
+        "private.example.com": [
+          "10.0.0.5"
+        ]
+      },
+      "expectedError": "primary target resolves to a disallowed address: 10.0.0.5 (rfc1918-private)"
+    },
+    {
+      "name": "hostname resolving to public address",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://example.com/"
+        }
+      ],
+      "lookup": {
+        "example.com": [
+          "93.184.216.34"
+        ]
+      },
+      "expectedError": null
+    },
+    {
+      "name": "any resolved address is checked",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://mixed.example.com/"
+        }
+      ],
+      "lookup": {
+        "mixed.example.com": [
+          "93.184.216.34",
+          "::1"
+        ]
+      },
+      "expectedError": "primary target resolves to a disallowed address: ::1 (loopback)"
+    },
+    {
+      "name": "lookup failure is ignored",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://nxdomain.example.com/"
+        }
+      ],
+      "lookup": {},
+      "expectedError": null
+    },
+    {
+      "name": "auth target checked after primary",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://example.com/"
+        },
+        {
+          "label": "auth",
+          "url": "http://127.0.0.1/login"
+        }
+      ],
+      "lookup": {
+        "example.com": [
+          "93.184.216.34"
+        ]
+      },
+      "expectedError": "auth target is not allowed: loopback"
+    },
+    {
+      "name": "null auth target skipped",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "https://example.com/"
+        },
+        {
+          "label": "auth",
+          "url": null
+        }
+      ],
+      "lookup": {
+        "example.com": [
+          "93.184.216.34"
+        ]
+      },
+      "expectedError": null
+    },
+    {
+      "name": "invalid url",
+      "targets": [
+        {
+          "label": "primary",
+          "url": "not a url"
+        }
+      ],
+      "lookup": {},
+      "expectedError": "Invalid URL"
+    }
+  ]
+}
