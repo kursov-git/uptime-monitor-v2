@@ -179,10 +179,34 @@ For evidence and incident follow-up, read:
 - `docs/operations/changelog-operations.md`
 - `docs/operations/incident-audit-2026-06-11-ruvdsekb-afc.md`
 
+### Canary Agent Host: `retzor-nl`
+
+Role:
+- canary for the native Rust agent (`apps/agent-rs`) before `ruvdsekb` is
+  switched; live since 2026-12-01, soak in progress
+
+Access:
+- not reachable with the Pi `claudeops` identity; from pi2 the alias
+  `retzor-nl` -> `wawadmin@103.112.70.106:23322` (passwordless sudo)
+- Ubuntu 26.04, x86_64, 956 MB RAM, no Docker
+
+Current runtime characteristics:
+- service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
+- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46488939770` (`main@5836432`), version `1.0.0`
+- env file: `/etc/uptime-agent-rs.env` (`root:root 0600`): `MAIN_SERVER_URL=https://ping-agent.ru`, own token, no `ENCRYPTION_KEY_1`
+- `ALLOW_PRIVATE_MONITOR_TARGETS` left at default `false`
+- no `uptime-agent.service` on this host
+- monitors: a small set reassigned to it by the owner (1 job at start)
+
+Rollback:
+- `systemctl disable --now uptime-agent-rs`, remove the binary, env file and
+  unit; reassign its monitors back and revoke the agent in the control plane
+
 ## Current Expected Agent Inventory
 
 Expected live agents in the control plane:
 - `ruvdsekb`
+- `retzor-nl` (canary, native Rust agent, since 2026-12-01)
 
 Retired (revoked, not to be reconnected):
 - `cloudruvm1` (2026-11-19)

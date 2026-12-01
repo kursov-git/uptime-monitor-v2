@@ -186,8 +186,10 @@ This replaces the old native systemd unit with the docker/systemd unit while pre
 ## Native Rust Agent (no Docker)
 
 Status: implemented in `apps/agent-rs/` and tested on pi2 (aarch64) against a
-mock and a real local control plane; **not deployed to any host yet**. The
-docker kit above stays the production path until a host is migrated on purpose.
+mock and a real local control plane. Since 2026-12-01 it runs as a canary agent
+on `retzor-nl` (see `docs/operations/production-topology.md`); no production
+docker-agent host has been switched yet. The docker kit above stays the
+production path until a host is migrated on purpose.
 
 Same protocol, same env variables, same checks as the TS agent; one static
 binary, no Node.js, no Docker, ~3 MB RSS (measurements and the list of known

@@ -4,6 +4,33 @@ This file records meaningful operational changes in running environments.
 It is intended for future operators and AI agents that need a compact history of what changed in production and on the managed hosts.
 It is chronological history, not the current topology source; use `docs/operations/production-topology.md` for current host roles and trusted agent inventory.
 
+## 2026-12-01
+
+### `retzor-nl`: native Rust agent canary started
+
+Host:
+- `retzor-nl` (`103.112.70.106`), control plane `uptime-main` (UI only)
+
+Why:
+- `apps/agent-rs` needs a live canary and a 24-72 h soak before `ruvdsekb`
+  leaves the docker agent (backlog `PI-31`, then `PI-32`)
+
+Changes:
+- installed `/usr/local/bin/uptime-agent-rs` (CI artifact `uptime-agent-rs-x86_64`,
+  run `46488939770`, sha256 `cd84ee9a459bf500b5433bf64a02890599ffa8ea286c77a510e31ff8f8d396dd`),
+  `/etc/uptime-agent-rs.env` (`root:root 0600`) and
+  `/etc/systemd/system/uptime-agent-rs.service`; enabled and started 21:01 CET
+- owner registered agent `retzor-nl` in the UI, wrote its token into the env
+  file on the host and reassigned monitors to it; the agent picked them up
+  over SSE without a restart (`Loaded 1 jobs`)
+- checked: `DynamicUser` uid, RSS ~3.8 MB, one TLS connection to
+  `ping-agent.ru:443`, clean `systemctl restart` (SIGTERM -> `Deactivated
+  successfully` -> `Loaded 1 jobs`), one process
+
+Rollback:
+- `systemctl disable --now uptime-agent-rs`; remove the three files above;
+  reassign the monitors back and revoke the agent in the control plane
+
 ## 2026-11-19
 
 ### `cloudruvm1` retired

@@ -4,9 +4,11 @@ A single static binary that speaks the same `/api/agent/*` protocol as the
 TypeScript agent (`apps/agent` + `packages/checker`) and runs the same checks,
 without Node.js or Docker. Target: small VPS and Raspberry Pi hosts.
 
-Status (2026-11-29): built and tested on pi2 (aarch64) against a mock and a
-real local control plane. **Not deployed anywhere.** The TypeScript agent stays
-the canonical implementation; this crate follows it.
+Status (2026-12-01): built and tested on pi2 (aarch64) against a mock and a
+real local control plane; running as a canary agent on `retzor-nl` (x86_64, CI
+artifact) since 2026-12-01, soak in progress. Production agent hosts still run
+the TypeScript agent, which stays the canonical implementation; this crate
+follows it.
 
 ## Layout and parity map
 

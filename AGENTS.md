@@ -111,7 +111,7 @@ Use them only for historical context, not for current operational decisions.
 │       └── completed/                  # includes completed design-system rollout record
 ├── apps/
 │   ├── agent/                          # remote agent runtime (TypeScript, canonical)
-│   └── agent-rs/                       # native Rust port of agent + checker (not deployed yet)
+│   └── agent-rs/                       # native Rust port of agent + checker (canary on retzor-nl)
 ├── client/                             # React + Vite UI
 ├── server/                             # Fastify + Prisma backend
 ├── packages/
