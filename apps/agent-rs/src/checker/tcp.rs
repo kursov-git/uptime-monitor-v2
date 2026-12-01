@@ -17,7 +17,7 @@ pub async fn perform_tcp_check(input: &CheckInput, start: Instant) -> Result<Che
         return Err("TCP target must include a host and port".into());
     };
 
-    let connect = netutil::connect(&host, port);
+    let connect = netutil::connect(&host, port, input.allow_private_targets);
     let stream = match input.timeout_ms() {
         Some(ms) => match tokio::time::timeout(Duration::from_millis(ms), connect).await {
             Ok(r) => r?,

@@ -561,7 +561,7 @@ async fn tls_snapshot_reads_expired_self_signed_certificate() {
     )
     .await;
     let url = url::Url::parse(&srv.https_url("127.0.0.1", "/")).unwrap();
-    let snap = fetch_snapshot_via_tls(&url, Some(3000))
+    let snap = fetch_snapshot_via_tls(&url, Some(3000), true)
         .await
         .unwrap()
         .expect("snapshot");
@@ -572,7 +572,9 @@ async fn tls_snapshot_reads_expired_self_signed_certificate() {
 
     let http = url::Url::parse("http://127.0.0.1/").unwrap();
     assert_eq!(
-        fetch_snapshot_via_tls(&http, Some(1000)).await.unwrap(),
+        fetch_snapshot_via_tls(&http, Some(1000), true)
+            .await
+            .unwrap(),
         None
     );
 }

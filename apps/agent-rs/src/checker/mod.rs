@@ -79,7 +79,10 @@ fn normalize_monitor_type(t: Option<&str>) -> MonitorType {
 /// Shared, reusable check engine (one per agent process).
 #[derive(Clone)]
 pub struct Checker {
+    /// Resolver refuses blocked addresses (`allow_private_targets == false`).
     http: reqwest::Client,
+    /// No resolver guard (`allow_private_targets == true`).
+    http_private: reqwest::Client,
     dns: dns::DnsResolver,
     lookup: Arc<dyn HostLookup>,
 }
@@ -101,7 +104,8 @@ impl Checker {
         extra_roots_der: &[Vec<u8>],
     ) -> Self {
         Self {
-            http: http::build_client(extra_roots_der),
+            http: http::build_client(extra_roots_der, false),
+            http_private: http::build_client(extra_roots_der, true),
             dns,
             lookup,
         }
@@ -145,7 +149,14 @@ impl Checker {
         match monitor_type {
             MonitorType::Tcp => tcp::perform_tcp_check(input, start).await,
             MonitorType::Dns => dns::perform_dns_check(&self.dns, input, start).await,
-            MonitorType::Http => http::perform_http_check(&self.http, input, start).await,
+            MonitorType::Http => {
+                let client = if input.allow_private_targets {
+                    &self.http_private
+                } else {
+                    &self.http
+                };
+                http::perform_http_check(client, input, start).await
+            }
         }
     }
 }

@@ -37,7 +37,7 @@ const DEFAULT_ACCEPT_ENCODING: &str = "gzip, compress, deflate, br";
 const MAX_RETRIES: u32 = 3;
 const MAX_REDIRECTS: u32 = 21;
 /// Response bodies larger than this fail the check instead of exhausting RAM
-/// on small hosts. axios has no limit (`maxContentLength: -1`).
+/// on small hosts. Parity: `MAX_RESPONSE_BYTES` in packages/checker/src/httpClient.ts.
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 
 const SUPPORTED_METHODS: [&str; 10] = [
@@ -78,16 +78,25 @@ const RETRY_DENY_LIST: [&str; 30] = [
     "HOSTNAME_MISMATCH",
 ];
 
-/// getaddrinfo resolver that keeps the failure kind for error mapping.
-struct GaiResolver;
+/// getaddrinfo resolver that keeps the failure kind for error mapping and,
+/// unless private targets are allowed, refuses names that resolve to blocked
+/// addresses (parity: the guarded `lookup` of the TS check client).
+struct GaiResolver {
+    allow_private_targets: bool,
+}
 
 impl reqwest::dns::Resolve for GaiResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         let host = name.as_str().to_string();
+        let allow_private_targets = self.allow_private_targets;
         Box::pin(async move {
             let addrs: Vec<SocketAddr> = netutil::resolve(&host, 0)
                 .await
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            if !allow_private_targets {
+                netutil::check_resolved(&addrs)
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+            }
             Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
         })
     }
@@ -97,7 +106,9 @@ impl reqwest::dns::Resolve for GaiResolver {
 /// per request here; pooling is off so every request opens a new connection.
 /// `extra_roots_der` is a test hook (local CA); production passes none and
 /// trusts the bundled Mozilla roots, like Node's bundled CA store.
-pub fn build_client(extra_roots_der: &[Vec<u8>]) -> reqwest::Client {
+/// `allow_private_targets` selects the resolver guard; the checker keeps one
+/// client of each kind.
+pub fn build_client(extra_roots_der: &[Vec<u8>], allow_private_targets: bool) -> reqwest::Client {
     let mut builder = reqwest::Client::builder();
     for der in extra_roots_der {
         builder = builder.add_root_certificate(
@@ -109,7 +120,9 @@ pub fn build_client(extra_roots_der: &[Vec<u8>]) -> reqwest::Client {
         .tls_info(true)
         .redirect(reqwest::redirect::Policy::none())
         .pool_max_idle_per_host(0)
-        .dns_resolver(Arc::new(GaiResolver))
+        .dns_resolver(Arc::new(GaiResolver {
+            allow_private_targets,
+        }))
         .http1_only()
         .build()
         .expect("static reqwest client configuration")
@@ -150,6 +163,9 @@ pub struct AxiosRequest {
     pub data: Option<RequestData>,
     pub timeout_ms: Option<u64>,
     pub follow_redirects: bool,
+    /// `false` refuses redirects to blocked hosts (parity: `beforeRedirect`
+    /// guard of the TS check client).
+    pub allow_private_targets: bool,
 }
 
 #[derive(Debug)]
@@ -261,6 +277,12 @@ fn classify_one(
     if let Some(gai) = e.downcast_ref::<GaiError>() {
         return Some(HttpError::new(gai.code, gai.to_string()));
     }
+    if let Some(blocked) = e.downcast_ref::<netutil::BlockedTarget>() {
+        return Some(HttpError::new(
+            netutil::BLOCKED_TARGET_CODE,
+            blocked.0.clone(),
+        ));
+    }
     if let Some(tls) = e.downcast_ref::<rustls::Error>() {
         return Some(classify_tls(tls, host));
     }
@@ -322,7 +344,7 @@ fn classify_tls(err: &rustls::Error, host: &str) -> HttpError {
 /// `isNetworkOrIdempotentRequestError || EAI_AGAIN || ECONNRESET`.
 /// (No response ever reaches it: `validateStatus` accepts every status.)
 pub fn should_retry(err: &HttpError, method: &str) -> bool {
-    if err.before_config {
+    if err.before_config || err.code.as_deref() == Some(netutil::BLOCKED_TARGET_CODE) {
         return false;
     }
     let code = err.code.as_deref();
@@ -498,6 +520,16 @@ async fn single_attempt(
                 let next = url
                     .join(&location)
                     .map_err(|_| HttpError::new("ERR_INVALID_URL", "Invalid URL"))?;
+                if !request.allow_private_targets {
+                    if let Some(reason) = super::guards::url_host_reason(&next) {
+                        return Err(HttpError::new(
+                            netutil::BLOCKED_TARGET_CODE,
+                            format!(
+                                "Redirected request failed: redirect target is not allowed: {reason}"
+                            ),
+                        ));
+                    }
+                }
                 if ((status == 301 || status == 302) && method == "POST")
                     || (status == 303 && method != "GET" && method != "HEAD")
                 {
@@ -654,6 +686,7 @@ async fn perform_login(
                 data: None,
                 timeout_ms,
                 follow_redirects: true,
+                allow_private_targets: input.allow_private_targets,
             },
         )
         .await
@@ -702,6 +735,7 @@ async fn perform_login(
                 data: Some(RequestData::Text(form_body)),
                 timeout_ms,
                 follow_redirects: false,
+                allow_private_targets: input.allow_private_targets,
             },
         )
         .await
@@ -723,6 +757,7 @@ async fn perform_login(
                 data: Some(parsed),
                 timeout_ms,
                 follow_redirects: false,
+                allow_private_targets: input.allow_private_targets,
             },
         )
         .await
@@ -784,6 +819,7 @@ pub async fn perform_http_check(
             data,
             timeout_ms: input.timeout_ms(),
             follow_redirects: true,
+            allow_private_targets: input.allow_private_targets,
         },
     )
     .await
@@ -794,6 +830,7 @@ pub async fn perform_http_check(
         input.timeout_ms(),
         &response.final_url,
         response.peer_certificate.as_deref(),
+        input.allow_private_targets,
     )
     .await?;
 

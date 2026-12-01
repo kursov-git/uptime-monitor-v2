@@ -135,7 +135,9 @@ pub fn blocked_target_reason_from_url(
     Ok(url_host_reason(&parsed))
 }
 
-fn url_host_reason(parsed: &Url) -> Option<&'static str> {
+/// Blocked-host reason for a parsed URL (hostname or IP literal); also the
+/// redirect-hop check of the HTTP client.
+pub fn url_host_reason(parsed: &Url) -> Option<&'static str> {
     match parsed.host() {
         Some(Host::Ipv6(v6)) => ipv6_reason(&v6),
         Some(Host::Ipv4(v4)) => blocked_hostname_reason(&v4.to_string()),

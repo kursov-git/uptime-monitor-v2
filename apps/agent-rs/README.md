@@ -97,11 +97,13 @@ change the wire contract.
    checks name the resolved address like Node.
 3. **HTTP timeout** is a total per-attempt deadline; axios uses a socket idle
    timeout, so a response trickling bytes forever passes in TS and fails here.
-4. **Response body cap** of 32 MiB (`maxContentLength size of … exceeded`); axios
-   has no cap.
+4. *(No longer a difference since 2026-12-01: the TS checker caps response
+   bodies at the same 32 MiB.)*
 5. **SSRF guard is stricter for bracketed IPv6 literals** (`http://[::1]/`,
    `[fd00::1]`, `[::ffff:127.0.0.1]`): blocked here, allowed by the TS guard
    (`net.isIP('[::1]') === 0`). Encoded in the fixtures as `expectedRust`.
+   Redirect hops and connect-time resolution are guarded the same way in both
+   (since 2026-12-01).
 6. **Result queue** removes sent items by idempotency key; TS `splice(0, n)`
    can drop unsent results if an overflow happens while a POST is in flight.
 7. **Shutdown** waits for an in-flight results POST before the final flush; TS

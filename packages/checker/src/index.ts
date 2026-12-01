@@ -1,27 +1,14 @@
-import axios from 'axios';
-import type { AxiosError, Method } from 'axios';
-import axiosRetry from 'axios-retry';
-import { wrapper } from 'axios-cookiejar-support';
+import type { Method } from 'axios';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { CookieJar } from 'tough-cookie';
 import { evaluateBodyAssertion } from './bodyAssertions';
+import { createCheckHttpClient } from './httpClient';
 import { resolveSslSnapshot, type SslCheckSnapshot } from './sslSnapshot';
-import { assertSafeCheckTargets } from './targetGuards';
+import { assertSafeCheckTargets, createGuardedLookup } from './targetGuards';
 
 export type { SslCheckSnapshot } from './sslSnapshot';
 export { assertSafeCheckTargets, getBlockedTargetReasonFromUrl } from './targetGuards';
-
-const RETRY_CONFIG = {
-    retries: 3,
-    retryDelay: (retryCount: number) => retryCount * 1000,
-    retryCondition: (error: AxiosError) => {
-        return axiosRetry.isNetworkOrIdempotentRequestError(error) ||
-            error.code === 'EAI_AGAIN' ||
-            (error.message && error.message.includes('EAI_AGAIN')) ||
-            error.code === 'ECONNRESET';
-    }
-};
+export { MAX_RESPONSE_BYTES } from './httpClient';
 
 type DnsRecordType = NonNullable<PerformCheckInput['dnsRecordType']>;
 type JsonObject = Record<string, unknown>;
@@ -83,7 +70,11 @@ async function performTcpCheck(input: PerformCheckInput, startTime: number): Pro
     }
 
     await new Promise<void>((resolve, reject) => {
-        const socket = net.connect({ host, port });
+        const socket = net.connect({
+            host,
+            port,
+            ...(input.allowPrivateTargets ? {} : { lookup: createGuardedLookup() }),
+        });
         let settled = false;
         const finalize = (handler: () => void) => {
             if (settled) {
@@ -198,13 +189,7 @@ async function performHttpCheck(input: PerformCheckInput, startTime: number): Pr
         }
     }
 
-    const jar = new CookieJar();
-    const client = wrapper(axios.create({
-        jar,
-        validateStatus: () => true,
-    }));
-
-    axiosRetry(client, RETRY_CONFIG);
+    const client = createCheckHttpClient({ allowPrivateTargets: input.allowPrivateTargets });
 
     if (input.authMethod === 'BASIC' && input.authPayload) {
         let basicStr = input.authPayload;

@@ -165,6 +165,7 @@ fn insecure_tls_config() -> rustls::ClientConfig {
 pub async fn fetch_snapshot_via_tls(
     target: &Url,
     timeout_ms: Option<u64>,
+    allow_private_targets: bool,
 ) -> Result<Option<SslSnapshot>, String> {
     if target.scheme() != "https" {
         return Ok(None);
@@ -173,7 +174,7 @@ pub async fn fetch_snapshot_via_tls(
     let port = target.port().unwrap_or(443);
 
     let handshake = async {
-        let tcp = netutil::connect(&host, port).await?;
+        let tcp = netutil::connect(&host, port, allow_private_targets).await?;
         let server_name = ServerName::try_from(host.clone()).map_err(|e| e.to_string())?;
         let connector = tokio_rustls::TlsConnector::from(Arc::new(insecure_tls_config()));
         let tls = connector
@@ -205,6 +206,7 @@ pub async fn resolve_ssl_snapshot(
     timeout_ms: Option<u64>,
     final_url: &Url,
     response_peer_cert: Option<&[u8]>,
+    allow_private_targets: bool,
 ) -> Result<Option<SslSnapshot>, String> {
     if !ssl_expiry_enabled || final_url.scheme() != "https" {
         return Ok(None);
@@ -213,5 +215,5 @@ pub async fn resolve_ssl_snapshot(
     if let Some(snapshot) = response_peer_cert.and_then(|der| snapshot_from_der(der, now)) {
         return Ok(Some(snapshot));
     }
-    fetch_snapshot_via_tls(final_url, timeout_ms).await
+    fetch_snapshot_via_tls(final_url, timeout_ms, allow_private_targets).await
 }

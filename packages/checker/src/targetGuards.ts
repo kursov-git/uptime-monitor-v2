@@ -1,4 +1,5 @@
 import dns from 'node:dns/promises';
+import dnsCallback, { type LookupAddress, type LookupOptions } from 'node:dns';
 import net from 'node:net';
 
 export interface TargetGuardOptions {
@@ -160,5 +161,95 @@ export async function assertSafeCheckTargets(
                 throw error;
             }
         }
+    }
+}
+
+export const BLOCKED_TARGET_ERROR_CODE = 'ERR_BLOCKED_TARGET';
+
+/** A check target refused by the SSRF guard. Never retried. */
+export class BlockedTargetError extends Error {
+    readonly code = BLOCKED_TARGET_ERROR_CODE;
+}
+
+/** True for a BlockedTargetError or an error caused by one (axios and
+ * follow-redirects wrap the original error in `cause`). */
+export function isBlockedTargetError(error: unknown): boolean {
+    let current: unknown = error;
+    for (let depth = 0; depth < 5 && current; depth += 1) {
+        if ((current as { code?: unknown }).code === BLOCKED_TARGET_ERROR_CODE) {
+            return true;
+        }
+        current = (current as { cause?: unknown }).cause;
+    }
+    return false;
+}
+
+export type GuardedLookup = net.LookupFunction;
+
+type BaseLookup = (
+    hostname: string,
+    options: LookupOptions & { all: true },
+    callback: (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void,
+) => void;
+
+/**
+ * `lookup` for sockets opened by a check (HTTP incl. every redirect hop, TCP,
+ * TLS snapshot). It runs at connect time, so a hostname that passed
+ * assertSafeCheckTargets cannot be re-pointed at a private address before the
+ * connection (DNS rebinding), and a redirect to a name that resolves to a
+ * private address is refused. IP-literal hosts never reach a lookup; redirects
+ * to them are covered by assertSafeRedirectTarget.
+ */
+export function createGuardedLookup(baseLookup: BaseLookup = dnsCallback.lookup as BaseLookup): GuardedLookup {
+    return (hostname, options, callback) => {
+        // Older callers pass a bare family number instead of an options object.
+        const raw = options as LookupOptions | number | undefined;
+        const normalized: LookupOptions = typeof raw === 'number' ? { family: raw } : { ...(raw ?? {}) };
+        const wantAll = normalized.all === true;
+        const fail = (err: NodeJS.ErrnoException) => callback(err, wantAll ? [] : '');
+
+        baseLookup(hostname, { ...normalized, all: true }, (err, addresses) => {
+            if (err) {
+                fail(err);
+                return;
+            }
+
+            for (const entry of addresses) {
+                const reason = getBlockedAddressReason(entry.address);
+                if (reason) {
+                    fail(new BlockedTargetError(
+                        `connection target resolves to a disallowed address: ${entry.address} (${reason})`
+                    ));
+                    return;
+                }
+            }
+
+            if (addresses.length === 0) {
+                const notFound: NodeJS.ErrnoException = new Error(`getaddrinfo ENOTFOUND ${hostname}`);
+                notFound.code = 'ENOTFOUND';
+                fail(notFound);
+                return;
+            }
+
+            if (wantAll) {
+                callback(null, addresses);
+            } else {
+                callback(null, addresses[0].address, addresses[0].family);
+            }
+        });
+    };
+}
+
+/**
+ * axios `beforeRedirect` hook: refuses a redirect whose host is a blocked
+ * hostname or IP literal. Names are checked again by the guarded lookup.
+ */
+export function assertSafeRedirectTarget(options: { hostname?: unknown; host?: unknown }): void {
+    const hostname = typeof options.hostname === 'string'
+        ? options.hostname
+        : typeof options.host === 'string' ? options.host : '';
+    const reason = getBlockedHostnameReason(hostname.replace(/^\[|\]$/g, ''));
+    if (reason) {
+        throw new BlockedTargetError(`redirect target is not allowed: ${reason}`);
     }
 }

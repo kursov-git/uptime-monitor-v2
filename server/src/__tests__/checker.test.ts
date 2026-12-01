@@ -375,7 +375,13 @@ describe('checker', () => {
 
         expect(result.isUp).toBe(true);
         expect(result.statusCode).toBeNull();
-        expect(mockNetConnect).toHaveBeenCalledWith({ host: 'redis.example.com', port: 6379 });
+        // Private targets are not allowed here, so the socket gets the guarded
+        // lookup that refuses names resolving to private addresses.
+        expect(mockNetConnect).toHaveBeenCalledWith({
+            host: 'redis.example.com',
+            port: 6379,
+            lookup: expect.any(Function),
+        });
         expect(mockAxiosInstance).not.toHaveBeenCalled();
     });
 

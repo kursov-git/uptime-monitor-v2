@@ -1,5 +1,6 @@
 import type { AxiosResponse } from 'axios';
 import tls from 'node:tls';
+import { createGuardedLookup } from './targetGuards';
 
 export interface SslCheckSnapshot {
     expiresAt: string | null;
@@ -29,6 +30,7 @@ type SslSnapshotInput = {
     sslExpiryEnabled?: boolean;
     timeoutSeconds: number;
     url: string;
+    allowPrivateTargets?: boolean;
 };
 
 function formatCertificateParty(input: Record<string, string> | undefined): string | null {
@@ -95,7 +97,7 @@ function extractSslSnapshot(response: ResponseWithSocket): SslCheckSnapshot | nu
     return buildSslSnapshot(certificate);
 }
 
-async function fetchSslSnapshotFromTls(targetUrl: string, timeoutMs: number): Promise<SslCheckSnapshot | null> {
+async function fetchSslSnapshotFromTls(targetUrl: string, timeoutMs: number, allowPrivateTargets: boolean): Promise<SslCheckSnapshot | null> {
     const parsed = new URL(targetUrl);
     if (parsed.protocol !== 'https:') {
         return null;
@@ -119,6 +121,7 @@ async function fetchSslSnapshotFromTls(targetUrl: string, timeoutMs: number): Pr
             port,
             servername: hostname,
             rejectUnauthorized: false,
+            ...(allowPrivateTargets ? {} : { lookup: createGuardedLookup() }),
         });
 
         socket.setTimeout(timeoutMs);
@@ -171,5 +174,5 @@ export async function resolveSslSnapshot(input: SslSnapshotInput, response: Resp
         return null;
     }
 
-    return extractSslSnapshot(response) || await fetchSslSnapshotFromTls(targetUrl, input.timeoutSeconds * 1000);
+    return extractSslSnapshot(response) || await fetchSslSnapshotFromTls(targetUrl, input.timeoutSeconds * 1000, input.allowPrivateTargets === true);
 }

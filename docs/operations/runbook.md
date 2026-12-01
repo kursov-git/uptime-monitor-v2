@@ -508,6 +508,21 @@ This applies to:
 - remote agent checks
 - monitor creation/update validation for obvious blocked targets
 
+The guard runs at three points of every check:
+- up front, on the monitor and auth URLs (hostname, IP literal and DNS answer)
+- on every redirect hop: a `Location` pointing at a blocked host fails the
+  check with `Redirected request failed: redirect target is not allowed: <reason>`
+- at connect time, for HTTP (each hop), TCP and the TLS-snapshot fallback: a
+  name that resolves to a blocked address fails with `connection target
+  resolves to a disallowed address: <ip> (<reason>)`, which also covers DNS
+  rebinding between the up-front check and the connection
+
+Guard refusals are never retried.
+
+Response size:
+- HTTP response bodies are capped at 32 MiB in both the TS checker and the Rust
+  agent; a larger body fails the check with `maxContentLength size of 33554432 exceeded`
+
 Escape hatch:
 - set `ALLOW_PRIVATE_MONITOR_TARGETS=true` only when private/internal monitoring is an intentional requirement
 - if you enable it, compensate with network isolation and a stricter trust model for who can create monitors
