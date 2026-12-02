@@ -160,7 +160,7 @@ Current production state:
 - control-plane agent record was renamed to `ruvdsekb`
 - returned to live agent service on `2026-07-03`
 - fresh agent token was provisioned after the old revoked token was discarded
-- control-plane record is `ONLINE` with `agentVersion=1.0.0`
+- control-plane record is `ONLINE` with `agentVersion=1.1.0`
 - switched from the docker agent to the native Rust agent on 2026-12-02 (backlog PI-32, no soak by owner decision)
 
 Access:
@@ -171,13 +171,14 @@ Current deployment mode:
 
 Current runtime characteristics:
 - service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
-- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact from run `46822528793` (`main@7d2785b`), sha256 `de55c8c0…24940bf6`
+- binary: `/usr/local/bin/uptime-agent-rs` 1.1.0, release `agent-rs-v1.1.0` (`main@27c445d`), sha256 `c192d753…324cec6f`; previous (`main@7d2785b`) in `/var/lib/uptime-agent-rs/previous`
 - env file: `/etc/uptime-agent-rs.env` (`root:root 0600`), keys copied from `/opt/uptime-agent/.env` (`MAIN_SERVER_URL`, `AGENT_TOKEN`, `ENCRYPTION_KEY_1`, tuning)
 - expected `MAIN_SERVER_URL=https://ping-agent.ru`
 - SSH port: `2332`
 
-Rollback (docker agent left in place, disabled):
-- `systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`
+Rollback:
+- previous Rust binary: `install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+- back to the docker agent (left in place, disabled): `systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`
 - `/opt/uptime-agent` (`.env`, `docker-compose.yml`, `src`) and `/home/skris/uptime-agent` are untouched
 
 For evidence and incident follow-up, read:
@@ -197,15 +198,15 @@ Access:
 
 Current runtime characteristics:
 - service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
-- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46822528793` (`main@7d2785b`: SSRF guard, response time without retries, fixed-rate scheduling), version `1.0.0`, sha256 `de55c8c0…24940bf6`; installed 2026-12-02 07:15 CET
-- earlier binaries kept for rollback in `/var/tmp/uptime-agent-rs-rollback/` (`/var/tmp` is cleaned after 30 days): `uptime-agent-rs-92bf3a7-e5f20e99`, `uptime-agent-rs-1.0.0-cd84ee9a` (`main@5836432`)
+- binary: `/usr/local/bin/uptime-agent-rs` 1.1.0, release `agent-rs-v1.1.0` (`main@27c445d`), sha256 `c192d753…324cec6f`; previous (`main@7d2785b`) in `/var/lib/uptime-agent-rs/previous`
+- older binaries in `/var/tmp/uptime-agent-rs-rollback/` (`/var/tmp` is cleaned after 30 days): `uptime-agent-rs-92bf3a7-e5f20e99`, `uptime-agent-rs-1.0.0-cd84ee9a` (`main@5836432`)
 - env file: `/etc/uptime-agent-rs.env` (`root:root 0600`): `MAIN_SERVER_URL=https://ping-agent.ru`, own token, no `ENCRYPTION_KEY_1`
 - `ALLOW_PRIVATE_MONITOR_TARGETS` left at default `false`
 - no `uptime-agent.service` on this host
 - monitors: a small set reassigned to it by the owner (1 job at start)
 
 Rollback:
-- previous binary: `install -m 0755 /var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-92bf3a7-e5f20e99 /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+- previous binary: `install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
 - whole canary: `systemctl disable --now uptime-agent-rs`, remove the binary, env file and
   unit; reassign its monitors back and revoke the agent in the control plane
 
@@ -213,7 +214,7 @@ Rollback:
 
 Expected live agents in the control plane:
 - `ruvdsekb`
-- `retzor-nl` (canary, native Rust agent, since 2026-12-01)
+- `retzor-nl` (since 2026-12-01)
 
 Retired (revoked, not to be reconnected):
 - `cloudruvm1` (2026-11-19)

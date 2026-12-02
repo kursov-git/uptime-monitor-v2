@@ -6,6 +6,31 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Agent 1.1.0 on both hosts; control-plane client for 1.1.0
+
+Hosts:
+- `uptime-main`, `retzor-nl`, `ruvdsekb`
+
+Why:
+- `main@27c445d` removes the TS agent and ships the Rust agent as release
+  `agent-rs-v1.1.0` (heartbeat reports the build version); the UI must expect
+  `1.1.0` before the agents report it
+
+Changes:
+- `uptime-main`: image `uptime-monitor-client:pre-20261202` tagged, rsync of
+  `package*.json`, `packages/`, `client/`, `scripts/` from the Pi checkout,
+  `docker compose ... up -d --build client`; bundle contains `1.1.0` and the
+  Rust-agent install commands; `/`, `/status`, `/api/public/status` return 200
+- `retzor-nl` (07:07 UTC), `ruvdsekb` (07:08 UTC): `sudo bash scripts/update-agent.sh`
+  from a `git archive` of the release paths; release sha256
+  `c192d7532b38fe7d59ffccccf0721896c35c34d26d3d8e7e9bd8f40a324cec6f` verified
+  by the script; one process each, `Loaded N jobs`, results keep arriving
+
+Rollback:
+- agents: `install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+- client: retag `uptime-monitor-client:pre-20261202` as `:latest` and `docker compose ... up -d client`
+
+
 ### Control plane updated to `main@5a789ad`; `ruvdsekb` switched to the Rust agent
 
 Hosts:
