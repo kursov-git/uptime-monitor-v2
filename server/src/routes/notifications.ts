@@ -1,8 +1,7 @@
 import { FastifyInstance } from 'fastify';
 import prisma from '../lib/prisma';
 import { authenticateJWT, requireAdmin } from '../lib/auth';
-import { TelegramNotifier } from '../services/telegram';
-import { ZulipNotifier } from '../services/zulip';
+import { recordNotificationHistory, sendToChannel } from '../services/notifications';
 import { encrypt, decrypt } from '../lib/crypto';
 
 /** Mask a secret, showing only last 4 chars */
@@ -57,6 +56,21 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
         ] as const;
         for (const key of allowedFields) {
             if (key in body) data[key] = body[key];
+        }
+
+        // Whole numbers in range: a negative retentionDays moved the retention
+        // cutoff into the future and deleted all history.
+        const integerRanges = {
+            flappingFailCount: [1, 100],
+            flappingIntervalSec: [1, 86400],
+            retentionDays: [1, 3650],
+        } as const;
+        for (const [key, [min, max]] of Object.entries(integerRanges)) {
+            if (!(key in data)) continue;
+            const value = data[key];
+            if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+                return reply.status(400).send({ error: `${key} must be a whole number between ${min} and ${max}` });
+            }
         }
 
         if ('appBaseUrl' in data) {
@@ -114,21 +128,9 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
                 }
             }
 
-            const notifier = new TelegramNotifier();
-            const result = await notifier.send(
-                { botToken, chatId },
-                '🧪 Test message from Uptime Monitor',
-                1 // no retry for test messages
-            );
-
-            await prisma.notificationHistory.create({
-                data: {
-                    monitorId: null,
-                    channel: 'TELEGRAM',
-                    status: result.success ? 'SUCCESS' : 'FAILED',
-                    error: result.error || null,
-                }
-            });
+            // Sent inline, not via the outbox: the operator waits for the verdict.
+            const result = await sendToChannel('TELEGRAM', { botToken, chatId }, '🧪 Test message from Uptime Monitor', 1);
+            await recordNotificationHistory(prisma, { monitorId: null, channel: 'TELEGRAM', result });
 
             return result;
         }
@@ -152,21 +154,8 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
                 }
             }
 
-            const notifier = new ZulipNotifier();
-            const result = await notifier.send(
-                { botEmail, apiKey, serverUrl, stream, topic },
-                '🧪 Test message from Uptime Monitor',
-                1 // no retry for test messages
-            );
-
-            await prisma.notificationHistory.create({
-                data: {
-                    monitorId: null,
-                    channel: 'ZULIP',
-                    status: result.success ? 'SUCCESS' : 'FAILED',
-                    error: result.error || null,
-                }
-            });
+            const result = await sendToChannel('ZULIP', { botEmail, apiKey, serverUrl, stream, topic }, '🧪 Test message from Uptime Monitor', 1);
+            await recordNotificationHistory(prisma, { monitorId: null, channel: 'ZULIP', result });
 
             return result;
         }

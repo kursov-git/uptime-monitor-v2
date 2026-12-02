@@ -206,7 +206,8 @@ export class RetentionService {
 
             // Get retention days from settings
             const settings = await this.prisma.notificationSettings.findFirst();
-            const retentionDays = settings?.retentionDays || 30;
+            // Never trust a stored value below 1 day: the cutoff would move into the future.
+            const retentionDays = settings?.retentionDays && settings.retentionDays >= 1 ? settings.retentionDays : 30;
             this.lastRetentionDays = retentionDays;
 
             const cutoffDate = new Date();

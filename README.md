@@ -130,6 +130,7 @@ The backend supports these runtime roles:
 - `worker`
 - `retention`
 - `agent-offline-monitor`
+- `notifier` (delivers queued Telegram/Zulip notifications; run exactly one)
 
 Development examples:
 
@@ -138,7 +139,11 @@ npm --prefix server run dev:api
 npm --prefix server run dev:worker
 npm --prefix server run dev:retention
 npm --prefix server run dev:agent-offline-monitor
+npm --prefix server run dev:notifier
 ```
+
+With `api` + `worker` and no `notifier` (or `all`), notifications are queued in
+`NotificationOutbox` but not sent.
 
 Production recommendation:
 - use `docker-compose.split.yml`
@@ -164,6 +169,7 @@ Includes:
 - `worker`
 - `retention`
 - `agent-offline-monitor`
+- `notifier`
 - `client`
 
 This is the current production pattern for the control plane.
@@ -173,7 +179,7 @@ Operational note:
 - the current supported deployment path is direct-to-live after local verification
 - split compose container names and published client binds are overridable through env vars only as future groundwork for an explicitly isolated staging stack
 - in split-runtime SQLite deployments, Prisma migration + seed now run in a dedicated one-shot `migrate` service before the API starts
-- `server`, `worker`, `retention`, and `agent-offline-monitor` should keep `DB_INIT_ON_START=false` so ordinary restarts do not rerun Prisma against a live SQLite file
+- `server`, `worker`, `retention`, `agent-offline-monitor`, and `notifier` should keep `DB_INIT_ON_START=false` so ordinary restarts do not rerun Prisma against a live SQLite file
 - background roles should also wait for `server` health before startup so the API is ready before worker/retention/offline processes start their loops
 
 ## Environment Variables

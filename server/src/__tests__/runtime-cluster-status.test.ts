@@ -55,6 +55,15 @@ describe('RuntimeClusterStatus', () => {
                     lastMarkedOfflineCount: 0,
                     lastError: null,
                 },
+                notifier: {
+                    running: false,
+                    lastRunAt: null,
+                    lastDurationMs: null,
+                    lastSentCount: 0,
+                    lastFailedCount: 0,
+                    pendingCount: 0,
+                    lastError: null,
+                },
             },
             caches: {
                 publicStatus: {
@@ -110,6 +119,15 @@ describe('RuntimeClusterStatus', () => {
                     lastMarkedOfflineCount: 0,
                     lastError: null,
                 },
+                notifier: {
+                    running: false,
+                    lastRunAt: null,
+                    lastDurationMs: null,
+                    lastSentCount: 0,
+                    lastFailedCount: 0,
+                    pendingCount: 0,
+                    lastError: null,
+                },
             },
             caches: {
                 publicStatus: {
@@ -144,6 +162,7 @@ describe('RuntimeClusterStatus', () => {
         });
         expect(cluster.retention.present).toBe(false);
         expect(cluster.agentOfflineMonitor.present).toBe(false);
+        expect(cluster.notifier.present).toBe(false);
 
         await apiPublisher.stop();
         await workerPublisher.stop();

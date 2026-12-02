@@ -1,4 +1,21 @@
+import {
+    AUTH_METHODS,
+    BODY_ASSERTION_TYPES,
+    DNS_RECORD_TYPES,
+    HTTP_METHODS,
+    MONITOR_INTERVAL_MAX_SECONDS,
+    MONITOR_INTERVAL_MIN_SECONDS,
+    MONITOR_TYPES,
+} from '@uptime-monitor/shared';
 import { getBlockedTargetReasonFromUrl } from './networkGuards';
+
+function isOneOf(list: readonly string[], value: unknown): boolean {
+    return typeof value === 'string' && list.includes(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
 
 export interface ValidationError {
     field: string;
@@ -81,8 +98,6 @@ export function validateMonitorInputWithOptions(
 ): ValidationError[] {
     const errors: ValidationError[] = [];
     const monitorType = String(body.type || 'HTTP').toUpperCase();
-    const allowedMonitorTypes = ['HTTP', 'TCP', 'DNS'];
-    const allowedDnsRecordTypes = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'];
 
     if (!body.name || body.name.trim().length === 0) {
         errors.push({ field: 'name', message: 'Name is required' });
@@ -96,7 +111,7 @@ export function validateMonitorInputWithOptions(
         }
     }
 
-    if (!allowedMonitorTypes.includes(monitorType)) {
+    if (!isOneOf(MONITOR_TYPES, monitorType)) {
         errors.push({ field: 'type', message: 'Invalid monitor type' });
     }
 
@@ -122,14 +137,26 @@ export function validateMonitorInputWithOptions(
         }
     }
 
-    if (body.dnsRecordType !== undefined && !allowedDnsRecordTypes.includes(String(body.dnsRecordType).toUpperCase())) {
+    if (body.dnsRecordType !== undefined && !isOneOf(DNS_RECORD_TYPES, String(body.dnsRecordType).toUpperCase())) {
         errors.push({ field: 'dnsRecordType', message: 'Invalid DNS record type' });
     }
 
+    // Whole seconds. The column stays Float (no table rebuild on the production
+    // SQLite schema); the API is what keeps fractional values out.
     if (body.intervalSeconds !== undefined) {
-        if (body.intervalSeconds < 0.1 || body.intervalSeconds > 86400) {
-            errors.push({ field: 'intervalSeconds', message: 'Interval must be between 0.1 and 86400 seconds' });
+        if (!isFiniteNumber(body.intervalSeconds)
+            || !Number.isInteger(body.intervalSeconds)
+            || body.intervalSeconds < MONITOR_INTERVAL_MIN_SECONDS
+            || body.intervalSeconds > MONITOR_INTERVAL_MAX_SECONDS) {
+            errors.push({
+                field: 'intervalSeconds',
+                message: `Interval must be a whole number of seconds between ${MONITOR_INTERVAL_MIN_SECONDS} and ${MONITOR_INTERVAL_MAX_SECONDS}`,
+            });
         }
+    }
+
+    if (monitorType === 'HTTP' && body.method !== undefined && !isOneOf(HTTP_METHODS, String(body.method).toUpperCase())) {
+        errors.push({ field: 'method', message: 'Invalid HTTP method' });
     }
 
     if (body.agentId !== undefined && body.agentId !== null) {
@@ -140,13 +167,13 @@ export function validateMonitorInputWithOptions(
     }
 
     if (body.timeoutSeconds !== undefined) {
-        if (body.timeoutSeconds < 1 || body.timeoutSeconds > 300) {
+        if (!isFiniteNumber(body.timeoutSeconds) || !Number.isInteger(body.timeoutSeconds) || body.timeoutSeconds < 1 || body.timeoutSeconds > 300) {
             errors.push({ field: 'timeoutSeconds', message: 'Timeout must be between 1 and 300 seconds' });
         }
     }
 
     if (monitorType === 'HTTP' && body.expectedStatus !== undefined) {
-        if (body.expectedStatus < 100 || body.expectedStatus > 599) {
+        if (!isFiniteNumber(body.expectedStatus) || !Number.isInteger(body.expectedStatus) || body.expectedStatus < 100 || body.expectedStatus > 599) {
             errors.push({ field: 'expectedStatus', message: 'Expected status must be between 100 and 599' });
         }
     }
@@ -173,8 +200,7 @@ export function validateMonitorInputWithOptions(
     }
 
     if (monitorType === 'HTTP' && body.bodyAssertionType !== undefined) {
-        const allowedAssertionTypes = ['NONE', 'AUTO', 'CONTAINS', 'REGEX', 'JSON_PATH_EQUALS', 'JSON_PATH_CONTAINS'];
-        if (!allowedAssertionTypes.includes(body.bodyAssertionType)) {
+        if (!isOneOf(BODY_ASSERTION_TYPES, body.bodyAssertionType)) {
             errors.push({ field: 'bodyAssertionType', message: 'Invalid body assertion type' });
         }
     }
@@ -217,7 +243,7 @@ export function validateMonitorInputWithOptions(
         }
     }
 
-    if (monitorType === 'HTTP' && body.authMethod && !['NONE', 'BASIC', 'FORM_LOGIN', 'CSRF_FORM_LOGIN'].includes(body.authMethod)) {
+    if (monitorType === 'HTTP' && body.authMethod && !isOneOf(AUTH_METHODS, body.authMethod)) {
         errors.push({ field: 'authMethod', message: 'Invalid authentication method' });
     }
 

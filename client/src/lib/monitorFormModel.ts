@@ -47,8 +47,18 @@ export function buildInitialMonitorFormData(monitor?: Monitor): MonitorFormData 
     };
 }
 
+/**
+ * The API returns a saved auth payload encrypted (`enc:<iv>:<tag>:<data>`,
+ * server/src/lib/crypto.ts) when the server has ENCRYPTION_KEY. The form cannot
+ * show it; it leaves the login fields empty and keeps the saved value unless
+ * the user types new credentials.
+ */
+export function hasStoredEncryptedAuthPayload(authPayload: string | null | undefined): boolean {
+    return typeof authPayload === 'string' && authPayload.startsWith('enc:');
+}
+
 export function parseAuthPayloadFields(monitor?: Monitor): AuthPayloadFields {
-    if (!monitor?.authPayload) {
+    if (!monitor?.authPayload || hasStoredEncryptedAuthPayload(monitor.authPayload)) {
         return { loginUser: '', loginPass: '', loginExtra: '' };
     }
 
@@ -218,8 +228,14 @@ export function buildMonitorSubmitData({
 }): MonitorSubmitResult {
     const { isHttpMonitor, isDnsMonitor, currentHttpMethod, showRequestBody } = getMonitorFormMode(formData);
 
-    let constructedPayload = formData.authPayload;
-    if (formData.authMethod === 'BASIC') {
+    let constructedPayload: string | undefined = formData.authPayload;
+    const keepStoredPayload = hasStoredEncryptedAuthPayload(formData.authPayload)
+        && formData.authMethod !== 'NONE'
+        && loginUser === '' && loginPass === '' && loginExtra.trim() === '';
+    if (keepStoredPayload) {
+        // Omitted -> the server keeps the saved credentials.
+        constructedPayload = undefined;
+    } else if (formData.authMethod === 'BASIC') {
         constructedPayload = `${loginUser}:${loginPass}`;
     } else if (formData.authMethod === 'FORM_LOGIN' || formData.authMethod === 'CSRF_FORM_LOGIN') {
         let extraFields: Record<string, unknown> = {};

@@ -174,7 +174,7 @@ describe('monitorFormModel helpers', () => {
             expect(formLogin.data.agentId).toBeNull();
             expect(formLogin.data.method).toBe('POST');
             expect(formLogin.data.bodyAssertionPath).toBe('data.status');
-            expect(JSON.parse(formLogin.data.authPayload)).toEqual({
+            expect(JSON.parse(formLogin.data.authPayload ?? '')).toEqual({
                 email: 'user@example.com',
                 password: 'secret',
                 tenantId: 'tenant-1',
@@ -225,5 +225,25 @@ describe('monitorFormModel helpers', () => {
         })).toBe('URL is required');
         expect(getMonitorFormErrorMessage({ response: { data: { error: 'Forbidden' } } })).toBe('Forbidden');
         expect(getMonitorFormErrorMessage('boom')).toBe('Failed to save');
+    });
+
+    it('keeps saved encrypted credentials when the login fields are left empty', () => {
+        const stored = 'enc:00112233445566778899aabb:00112233445566778899aabbccddeeff:abcdef';
+        for (const authMethod of ['BASIC', 'FORM_LOGIN']) {
+            expect(parseAuthPayloadFields(baseMonitor({ authMethod, authPayload: stored }))).toEqual({
+                loginUser: '', loginPass: '', loginExtra: '',
+            });
+            const untouched = buildMonitorSubmitData({
+                formData: baseForm({ authMethod, authUrl: 'https://auth.example.com/login', authPayload: stored }),
+                loginUser: '', loginPass: '', loginExtra: '',
+            });
+            expect(untouched.ok && untouched.data.authPayload).toBeUndefined();
+
+            const replaced = buildMonitorSubmitData({
+                formData: baseForm({ authMethod, authUrl: 'https://auth.example.com/login', authPayload: stored }),
+                loginUser: 'admin', loginPass: 'new-secret', loginExtra: '',
+            });
+            expect(replaced.ok && replaced.data.authPayload).toContain('new-secret');
+        }
     });
 });

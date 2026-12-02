@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
-import { CheckWorker } from '../worker';
+import { CheckWorker, nextSlot, timerDelayMs } from '../worker';
 import prisma from '../lib/prisma';
 import { performCheck } from '@uptime-monitor/checker';
 import { decrypt, encrypt } from '../lib/crypto';
@@ -15,6 +15,7 @@ describe('CheckWorker', () => {
         worker = new CheckWorker(prisma);
 
         await prisma.checkResult.deleteMany();
+        await prisma.monitorAlertState.deleteMany();
         await prisma.monitor.deleteMany();
         vi.clearAllMocks();
     });
@@ -176,5 +177,48 @@ describe('CheckWorker', () => {
             type: 'TCP',
             url: 'tcp://redis.example.com:6379',
         }));
+    });
+
+    it('starts checks at a fixed rate: the period does not include the check duration', async () => {
+        await prisma.monitor.create({
+            data: { name: 'Fixed rate', url: 'https://example.com/fixed', intervalSeconds: 0.3 },
+        });
+        const starts: number[] = [];
+        vi.mocked(performCheck).mockImplementation(async () => {
+            starts.push(Date.now());
+            await new Promise((resolve) => setTimeout(resolve, 150));
+            return { isUp: true, responseTimeMs: 150, statusCode: 200, error: null, ssl: null };
+        });
+
+        await worker.start();
+        await new Promise((resolve) => setTimeout(resolve, 1_450));
+        worker.stop();
+
+        const gaps = starts.slice(1).map((start, index) => start - starts[index]);
+        expect(gaps.length).toBeGreaterThanOrEqual(3);
+        // Old behaviour: interval + check (150 ms) + DB writes, i.e. >= 450 ms.
+        for (const gap of gaps) {
+            expect(gap).toBeGreaterThanOrEqual(250);
+            expect(gap).toBeLessThan(400);
+        }
+    }, 10_000);
+});
+
+describe('worker schedule helpers', () => {
+    it('nextSlot returns the next planned slot when the check finished in time', () => {
+        expect(nextSlot(10_000, 60_000, 12_000)).toBe(70_000);
+    });
+
+    it('nextSlot skips slots missed by an overrunning check', () => {
+        // Planned at 0, interval 10 s, check ended at 25 s: slots 10 s and 20 s are gone.
+        expect(nextSlot(0, 10_000, 25_000)).toBe(30_000);
+        // Ended exactly on a slot: that slot is not in the future, take the next one.
+        expect(nextSlot(0, 10_000, 20_000)).toBe(30_000);
+    });
+
+    it('timerDelayMs floors to whole milliseconds with a 1 ms minimum', () => {
+        expect(timerDelayMs(60)).toBe(60_000);
+        expect(timerDelayMs(0.0004)).toBe(1);
+        expect(timerDelayMs(Number.NaN)).toBe(1);
     });
 });

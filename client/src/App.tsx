@@ -12,6 +12,8 @@ import AgentsPage from './pages/AgentsPage';
 import PublicStatusPage from './pages/PublicStatusPage';
 import { useMonitors } from './hooks/useMonitors';
 
+const MONITOR_POLL_INTERVAL_MS = 30_000;
+
 export default function App() {
     const { isAuthenticated, isAdmin, isLoading, user, logout } = useAuth();
     const navigate = useNavigate();
@@ -46,8 +48,18 @@ export default function App() {
             console.error('SSE Error:', err);
         });
 
+        // SSE alone is not enough: in split runtime the builtin worker
+        // broadcasts from its own process (no browser is connected there) and
+        // agent results are not broadcast at all, so re-read the list.
+        const poll = window.setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                fetchMonitors();
+            }
+        }, MONITOR_POLL_INTERVAL_MS);
+
         return () => {
             sse.close();
+            window.clearInterval(poll);
         };
     }, [isAuthenticated, isPublicStatusRoute, fetchMonitors, handleSSEUpdate]);
 

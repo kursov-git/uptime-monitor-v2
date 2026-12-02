@@ -7,6 +7,7 @@ import prisma, { ensurePrismaSqliteTuned } from './lib/prisma';
 import { CheckWorker } from './worker';
 import { RetentionService } from './services/retentionService';
 import { AgentOfflineMonitorService } from './services/agentOfflineMonitor';
+import { NotificationDeliveryService } from './services/notifications';
 import monitorRoutes from './routes/monitors';
 import publicRoutes from './routes/public';
 import agentRoutes from './routes/agent';
@@ -76,6 +77,7 @@ fastify.get('/health/runtime', async () => {
             worker: worker.getStatus(),
             retention: retentionService.getStatus(),
             agentOfflineMonitor: agentOfflineMonitorService.getStatus(),
+            notifier: notificationDeliveryService.getStatus(),
         },
         streams: {
             browserSse: sseService.getStatus(),
@@ -118,6 +120,7 @@ export async function initApp() {
 const worker = new CheckWorker(prisma);
 const retentionService = new RetentionService(prisma);
 const agentOfflineMonitorService = new AgentOfflineMonitorService();
+const notificationDeliveryService = new NotificationDeliveryService(prisma);
 const runtimeStatusPublisher = new RuntimeStatusPublisher(env.serverRole, () => ({
     serverRole: env.serverRole,
     runtime: {
@@ -129,6 +132,7 @@ const runtimeStatusPublisher = new RuntimeStatusPublisher(env.serverRole, () => 
         worker: worker.getStatus(),
         retention: retentionService.getStatus(),
         agentOfflineMonitor: agentOfflineMonitorService.getStatus(),
+        notifier: notificationDeliveryService.getStatus(),
     },
     caches: {
         publicStatus: publicStatusService.getStatus(),
@@ -150,6 +154,11 @@ async function startBackgroundRole(role: Exclude<ServerRole, 'all' | 'api'>) {
 
     if (role === 'retention') {
         retentionService.start();
+        return;
+    }
+
+    if (role === 'notifier') {
+        notificationDeliveryService.start();
         return;
     }
 
@@ -184,6 +193,7 @@ async function start() {
             }
 
             retentionService.start();
+            notificationDeliveryService.start();
 
             if (env.enableAgentApi) {
                 agentOfflineMonitorService.start();
@@ -211,6 +221,7 @@ async function shutdown(signal: string) {
         worker.stop();
         retentionService.stop();
         agentOfflineMonitorService.stop();
+        notificationDeliveryService.stop();
         await runtimeStatusPublisher.stop();
         await fastify.close();
         await prisma.$disconnect();

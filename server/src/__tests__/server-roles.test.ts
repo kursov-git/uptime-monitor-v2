@@ -11,6 +11,7 @@ describe('resolveServerRole', () => {
         expect(resolveServerRole('worker')).toBe('worker');
         expect(resolveServerRole('retention')).toBe('retention');
         expect(resolveServerRole('agent-offline-monitor')).toBe('agent-offline-monitor');
+        expect(resolveServerRole('notifier')).toBe('notifier');
     });
 
     it('normalizes case and surrounding spaces', () => {

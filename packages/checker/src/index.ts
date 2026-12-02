@@ -174,7 +174,11 @@ async function performDnsCheck(input: PerformCheckInput, startTime: number): Pro
     };
 }
 
-async function performHttpCheck(input: PerformCheckInput, startTime: number): Promise<PerformCheckResult> {
+async function performHttpCheck(
+    input: PerformCheckInput,
+    startTime: number,
+    timing: { retryOverheadMs: number },
+): Promise<PerformCheckResult> {
     let isUp = false;
     let statusCode: number | null = null;
     let error: string | null = null;
@@ -189,7 +193,10 @@ async function performHttpCheck(input: PerformCheckInput, startTime: number): Pr
         }
     }
 
-    const client = createCheckHttpClient({ allowPrivateTargets: input.allowPrivateTargets });
+    const client = createCheckHttpClient({
+        allowPrivateTargets: input.allowPrivateTargets,
+        onRetryOverhead: (ms) => { timing.retryOverheadMs += ms; },
+    });
 
     if (input.authMethod === 'BASIC' && input.authPayload) {
         let basicStr = input.authPayload;
@@ -315,16 +322,22 @@ async function performHttpCheck(input: PerformCheckInput, startTime: number): Pr
 
     return {
         isUp,
-        responseTimeMs: Date.now() - startTime,
+        responseTimeMs: elapsedWithoutRetries(startTime, timing),
         statusCode,
         error,
         ssl,
     };
 }
 
+/** Wall time minus retried attempts and retry delays (agent-rs known difference 13, now shared). */
+function elapsedWithoutRetries(startTime: number, timing: { retryOverheadMs: number }): number {
+    return Math.max(Date.now() - startTime - timing.retryOverheadMs, 0);
+}
+
 export async function performCheck(input: PerformCheckInput): Promise<PerformCheckResult> {
     const startTime = Date.now();
     const monitorType = normalizeMonitorType(input.type);
+    const timing = { retryOverheadMs: 0 };
 
     try {
         await assertSafeCheckTargets([
@@ -342,11 +355,11 @@ export async function performCheck(input: PerformCheckInput): Promise<PerformChe
             return await performDnsCheck(input, startTime);
         }
 
-        return await performHttpCheck(input, startTime);
+        return await performHttpCheck(input, startTime, timing);
     } catch (err: unknown) {
         return {
             isUp: false,
-            responseTimeMs: Date.now() - startTime,
+            responseTimeMs: elapsedWithoutRetries(startTime, timing),
             statusCode: null,
             error: err instanceof Error ? err.message : 'Unknown error',
             ssl: null,

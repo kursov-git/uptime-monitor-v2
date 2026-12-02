@@ -105,6 +105,7 @@ Allowed values:
 - `worker`
 - `retention`
 - `agent-offline-monitor`
+- `notifier`
 
 ### `all`
 Single-process compatibility mode.
@@ -112,6 +113,7 @@ Runs:
 - Fastify API
 - builtin worker if enabled
 - retention service
+- notification delivery
 - agent offline monitor if agent API enabled
 
 ### `api`
@@ -130,7 +132,16 @@ Runs only:
 
 ### `agent-offline-monitor`
 Runs only:
-- stale agent reconciliation
+- stale agent reconciliation (queues AGENT_OFFLINE notifications)
+
+### `notifier`
+Runs only:
+- notification outbox delivery to Telegram/Zulip (`NotificationDeliveryService`)
+- exactly one instance per database: two would send the same row twice
+
+No role keeps alert state in memory: every role reads and writes
+`MonitorAlertState` and `NotificationOutbox`, so a restart or a split
+deployment does not lose or duplicate alerts (see "Notification Flow").
 
 ## Data Model
 
@@ -144,6 +155,8 @@ Core entities:
 - `NotificationSettings`
 - `MonitorNotificationOverride`
 - `NotificationHistory`
+- `MonitorAlertState`
+- `NotificationOutbox`
 
 Important relationships:
 - `Monitor.agentId` is nullable
@@ -172,6 +185,18 @@ Important relationships:
   - `sslIssuer`
   - `sslSubject`
 - `Agent` has `status`, `lastSeen`, `revokedAt`, and `agentVersion`
+- `MonitorAlertState` (one row per monitor, cascade-deleted with it) holds the
+  flapping counters, DOWN-notified flag, last error, and SSL warning state; a
+  monitor that never failed has no row
+- `NotificationOutbox` holds one row per notification and channel until it is
+  `SENT`, `FAILED`, or `SKIPPED`; completed rows are pruned after 7 days, the
+  durable record is `NotificationHistory`
+- string domain values (monitor type, DNS record type, HTTP method, body
+  assertion type, auth method) are validated at the API boundary against the
+  lists in `packages/shared` (`MONITOR_TYPES` etc.); SQLite has no enums
+- `Monitor.intervalSeconds` is a `Float` column, but the API accepts only whole
+  seconds 1-86400 (decision PI-33: validation instead of a table-rebuild
+  migration on the production SQLite schema)
 
 ## Execution Flow
 
@@ -204,8 +229,14 @@ Important relationships:
 6. For `DNS` monitors, the checker resolves the configured `dnsRecordType` against `dns://hostname`.
 7. For HTTPS monitors with SSL expiry enabled, the checker also extracts certificate expiry metadata.
 8. Results are stored in `CheckResult`.
-9. Flapping and notification logic runs from server-side services.
+9. The alert pipeline (`FlappingService`) updates `MonitorAlertState` and queues notifications (see "Notification Flow").
 10. UI receives updates through monitor APIs and SSE.
+
+Scheduling is fixed-rate, like the Rust agent: a monitor's checks start every
+`intervalSeconds` from the planned start, and a check that overruns skips the
+missed slots (`nextSlot` in `server/src/worker.ts`). `responseTimeMs` leaves
+out retried HTTP attempts and the delays before retries, for up and down
+results (`packages/checker`, same rule as `apps/agent-rs`).
 
 ### Remote Agent Flow
 
@@ -221,6 +252,40 @@ Important relationships:
 10. Agent sends liveness to `POST /api/agent/heartbeat`.
 11. Server updates `lastSeen`, `status`, and `agentVersion`.
 12. Offline monitor service marks stale agents `OFFLINE`.
+
+`POST /api/agent/results` stores results, updates alert state, and queues
+notifications; it never waits for Telegram or Zulip.
+
+### Notification Flow
+
+Code: `server/src/services/notifications.ts` (the one notification service),
+`server/src/services/flapping.ts` (monitor alert state machine).
+
+1. A producer changes state and queues the notification in the same DB
+   transaction:
+   - monitor results (builtin worker or `POST /api/agent/results`) ->
+     `MonitorAlertState` -> `MONITOR_DOWN`, `MONITOR_RECOVERED`,
+     `SSL_EXPIRING`, `SSL_RECOVERED`
+   - `POST /api/agent/heartbeat` from an `OFFLINE` agent -> `AGENT_ONLINE`
+   - `agent-offline-monitor` marking an agent `OFFLINE` -> `AGENT_OFFLINE`
+2. `enqueueNotification` writes one `NotificationOutbox` row per enabled
+   channel. Monitor events use per-monitor overrides; agent events use the
+   global settings. Empty Zulip stream/topic fall back to
+   `alerts`/`uptime-monitor` for both.
+   The message is rendered at this point; channel secrets are not copied.
+3. The `notifier` role polls every 2 s. Per channel it sends rows strictly in
+   creation order; a row waiting for a retry holds back the rows behind it, so
+   a recovery never overtakes its DOWN.
+4. Delivery reads the channel config at send time (secrets decrypted only
+   then) and makes one attempt. Failure -> retry after 15 s, 30 s, 60 s ... (max
+   10 min), at most 6 attempts; rows older than 24 h are dropped as `FAILED`.
+   A channel disabled after queueing -> `SKIPPED`, no history row.
+5. A final outcome (`SENT` or `FAILED`) writes one `NotificationHistory` row.
+6. Delivery is at-least-once: a crash between the send and the status update
+   resends that row after restart.
+
+The settings test endpoints (`POST /api/notifications/test/*`) send inline
+through the same service, because the operator waits for the result.
 
 ### SSL Expiry Monitoring Flow
 
@@ -368,7 +433,7 @@ It exists for internal process checks and should be edge-restricted in internet-
 Returns:
 - active server role
 - runtime feature flags
-- status of worker, retention, and agent-offline-monitor services inside the current process
+- status of worker, retention, agent-offline-monitor, and notifier services inside the current process
 - aggregated split-runtime role presence/freshness under `cluster`
 - lightweight runtime telemetry for:
   - browser SSE connections
@@ -376,6 +441,7 @@ Returns:
   - recent worker scheduling/check activity
   - recent retention cleanup activity
   - recent agent-offline monitor activity
+  - notification delivery: last sent/failed counts and the pending outbox size
 
 Retention telemetry now also includes:
 - batch count for the latest cleanup run
@@ -401,7 +467,7 @@ Like `/health`, this endpoint is operationally useful but not intended to stay p
 
 ### Current recommended control-plane deployment
 - file: `docker-compose.split.yml`
-- split services for API, worker, retention, agent-offline-monitor, and client
+- split services for API, worker, retention, agent-offline-monitor, notifier, and client
 - this is the current production pattern for the control plane
 - `client` rollouts are intentionally decoupled from the API container; `docker compose -f docker-compose.split.yml up -d --build client` should not recreate `server`
 

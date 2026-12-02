@@ -13,6 +13,7 @@ import {
     getTargetLabel,
     getTargetPlaceholder,
     parseAuthPayloadFields,
+    hasStoredEncryptedAuthPayload,
 } from '../lib/monitorFormModel';
 
 interface MonitorFormProps {
@@ -26,6 +27,7 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
     const [agents, setAgents] = useState<Agent[]>([]);
     const [formData, setFormData] = useState<MonitorFormData>(() => buildInitialMonitorFormData(monitor));
     const initialAuthFields = parseAuthPayloadFields(monitor);
+    const hasStoredCredentials = hasStoredEncryptedAuthPayload(monitor?.authPayload);
     const [loginUser, setLoginUser] = useState(initialAuthFields.loginUser);
     const [loginPass, setLoginPass] = useState(initialAuthFields.loginPass);
     const [loginExtra, setLoginExtra] = useState(initialAuthFields.loginExtra);
@@ -237,11 +239,11 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                         <label>Interval (seconds)</label>
                                         <input
                                             type="number"
-                                            min="0.1"
+                                            min="1"
                                             max="86400"
-                                            step="0.1"
+                                            step="1"
                                             value={formData.intervalSeconds}
-                                            onChange={e => update('intervalSeconds', parseFloat(e.target.value))}
+                                            onChange={e => update('intervalSeconds', parseInt(e.target.value, 10))}
                                         />
                                     </div>
 
@@ -476,8 +478,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                         type="text"
                                                         value={loginUser}
                                                         onChange={e => setLoginUser(e.target.value)}
-                                                        placeholder={formData.authMethod === 'BASIC' ? 'admin' : 'user@example.com'}
-                                                        required
+                                                        placeholder={hasStoredCredentials ? 'Saved — leave empty to keep' : formData.authMethod === 'BASIC' ? 'admin' : 'user@example.com'}
+                                                        required={!hasStoredCredentials}
                                                     />
                                                     <div className="help-text">
                                                         Your login credential. If you enter an email (contains '@'), we will send it as <code>"email"</code> in the JSON payload, otherwise as <code>"username"</code>.
@@ -490,8 +492,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                         type="password"
                                                         value={loginPass}
                                                         onChange={e => setLoginPass(e.target.value)}
-                                                        placeholder="Enter your password"
-                                                        required
+                                                        placeholder={hasStoredCredentials ? 'Saved — leave empty to keep' : 'Enter your password'}
+                                                        required={!hasStoredCredentials}
                                                     />
                                                     <div className="help-text">
                                                         The password for the account. Sent as <code>"password"</code> in the JSON payload.

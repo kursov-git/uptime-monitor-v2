@@ -45,6 +45,17 @@ exports[`API Contract > validates /health/runtime response shape 1`] = `
       "startedAt": null,
       "updatedAt": null,
     },
+    "notifier": {
+      "fresh": false,
+      "hostname": null,
+      "pid": null,
+      "present": false,
+      "runtime": null,
+      "sourceRole": null,
+      "startedAt": null,
+      "status": null,
+      "updatedAt": null,
+    },
     "retention": {
       "fresh": false,
       "hostname": null,
@@ -80,6 +91,15 @@ exports[`API Contract > validates /health/runtime response shape 1`] = `
       "lastError": null,
       "lastMarkedOfflineCount": 0,
       "lastRunAt": null,
+      "running": false,
+    },
+    "notifier": {
+      "lastDurationMs": null,
+      "lastError": null,
+      "lastFailedCount": 0,
+      "lastRunAt": null,
+      "lastSentCount": 0,
+      "pendingCount": 0,
       "running": false,
     },
     "retention": {

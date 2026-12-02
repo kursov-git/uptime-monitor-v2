@@ -52,6 +52,25 @@ describe('validateMonitorInput', () => {
         expect(errors.some(e => e.field === 'intervalSeconds')).toBe(true);
     });
 
+    it('rejects fractional, non-numeric and out-of-range intervals', () => {
+        for (const intervalSeconds of [0.5, 30.5, 0, 86401, Number.NaN, '60' as unknown as number]) {
+            const errors = validateMonitorInput({ name: 'Test', url: 'https://example.com', intervalSeconds });
+            expect(errors.some(e => e.field === 'intervalSeconds'), String(intervalSeconds)).toBe(true);
+        }
+        expect(validateMonitorInput({ name: 'Test', url: 'https://example.com', intervalSeconds: 1 })).toHaveLength(0);
+    });
+
+    it('rejects unknown HTTP methods and non-numeric timeout/status', () => {
+        const fields = (body: Parameters<typeof validateMonitorInput>[0]) => validateMonitorInput(body).map((e) => e.field);
+        expect(fields({ name: 'T', url: 'https://example.com', method: 'GTE' })).toContain('method');
+        expect(fields({ name: 'T', url: 'https://example.com', method: 'patch' })).not.toContain('method');
+        expect(fields({ name: 'T', url: 'https://example.com', timeoutSeconds: '10' as unknown as number })).toContain('timeoutSeconds');
+        expect(fields({ name: 'T', url: 'https://example.com', timeoutSeconds: 2.5 })).toContain('timeoutSeconds');
+        expect(fields({ name: 'T', url: 'https://example.com', expectedStatus: '200' as unknown as number })).toContain('expectedStatus');
+        // TCP/DNS monitors ignore the HTTP method field.
+        expect(fields({ name: 'T', type: 'TCP', url: 'tcp://example.com:443', method: 'GTE' })).not.toContain('method');
+    });
+
     it('should accept valid input', () => {
         const errors = validateMonitorInput({
             name: 'Test Monitor',

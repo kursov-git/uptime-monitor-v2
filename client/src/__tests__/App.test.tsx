@@ -14,11 +14,13 @@ vi.mock('../contexts/AuthContext', () => ({
     }),
 }));
 
+const { fetchMonitors } = vi.hoisted(() => ({ fetchMonitors: vi.fn() }));
+
 vi.mock('../hooks/useMonitors', () => ({
     useMonitors: () => ({
         monitors: [],
         loading: false,
-        fetchMonitors: vi.fn(),
+        fetchMonitors,
         createMonitor: vi.fn(),
         updateMonitor: vi.fn(),
         deleteMonitor: vi.fn(),
@@ -70,5 +72,22 @@ describe('App routing', () => {
         await waitFor(() => {
             expect(screen.getByText('Public Status Mock')).toBeInTheDocument();
         });
+    });
+
+    it('re-reads monitors every 30 s, since SSE does not carry worker or agent results in split runtime', () => {
+        vi.useFakeTimers();
+        try {
+            render(
+                <MemoryRouter initialEntries={['/']}>
+                    <App />
+                </MemoryRouter>
+            );
+            expect(fetchMonitors).toHaveBeenCalledTimes(1);
+
+            vi.advanceTimersByTime(30_000);
+            expect(fetchMonitors).toHaveBeenCalledTimes(2);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 
 const dnsResolve = vi.fn();
 const netConnect = vi.fn();
-const mockClient = vi.fn();
+const mockClient = Object.assign(vi.fn(), { interceptors: { request: { use: vi.fn() } } });
 const axiosCreate = vi.fn(() => mockClient);
 const axiosRetry = vi.fn();
 const axiosRetryHelpers = {

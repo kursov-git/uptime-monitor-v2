@@ -22,6 +22,7 @@ describe('Docker Compose Smoke', () => {
         expect(compose).toContain('SERVER_ROLE=worker');
         expect(compose).toContain('SERVER_ROLE=retention');
         expect(compose).toContain('SERVER_ROLE=agent-offline-monitor');
+        expect(compose).toContain('SERVER_ROLE=notifier');
         expect(compose).toContain('condition: service_completed_successfully');
         expect(compose).toContain('command: ["node", "-e", "process.exit(0)"]');
         expect(compose).toContain('DB_INIT_ON_START=true');

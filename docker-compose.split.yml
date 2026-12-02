@@ -135,6 +135,30 @@ services:
       server:
         condition: service_healthy
 
+  # Delivers the notification outbox (Telegram/Zulip). Exactly one instance:
+  # several would send the same row twice.
+  notifier:
+    build:
+      context: .
+      dockerfile: ./server/Dockerfile
+    container_name: ${NOTIFIER_CONTAINER_NAME:-uptime-server-notifier}
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=file:/data/uptime.db
+      - JWT_SECRET=${JWT_SECRET}
+      - SERVER_ROLE=notifier
+      - LOG_FORMAT=${LOG_FORMAT:-json}
+      - LOG_LEVEL=${LOG_LEVEL:-info}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
+      - DB_INIT_ON_START=false
+      - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-}
+      - TELEGRAM_TIMEOUT_MS=${TELEGRAM_TIMEOUT_MS:-5000}
+    volumes:
+      - db-data:/data
+    depends_on:
+      server:
+        condition: service_healthy
+
   client:
     build:
       context: .

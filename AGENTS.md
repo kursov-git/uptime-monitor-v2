@@ -144,10 +144,12 @@ Supported modes:
 - `SERVER_ROLE=worker`
 - `SERVER_ROLE=retention`
 - `SERVER_ROLE=agent-offline-monitor`
+- `SERVER_ROLE=notifier` (notification outbox delivery; exactly one instance)
 
 Current recommended production mode:
 - split runtime using `docker-compose.split.yml`
-- separate services for API, worker, retention, and agent-offline-monitor
+- separate services for API, worker, retention, agent-offline-monitor, and notifier
+- alert state and queued notifications live in the DB (`MonitorAlertState`, `NotificationOutbox`), not in process memory; producers only enqueue, the `notifier` role sends (`docs/architecture/system-overview.md`, "Notification Flow")
 
 ### Remote Agents
 
@@ -243,6 +245,7 @@ Review these carefully before touching them.
 - `server/src/services/agentResults.ts`
 - `server/src/services/agentSse.ts`
 - `server/src/services/flapping.ts`
+- `server/src/services/notifications.ts`
 - `server/src/lib/crypto.ts`
 - `docker-compose.split.yml`
 - `packages/checker/src/index.ts`

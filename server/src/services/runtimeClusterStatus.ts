@@ -54,6 +54,15 @@ type RuntimeSnapshot = {
             lastMarkedOfflineCount: number;
             lastError: string | null;
         };
+        notifier: {
+            running: boolean;
+            lastRunAt: string | null;
+            lastDurationMs: number | null;
+            lastSentCount: number;
+            lastFailedCount: number;
+            pendingCount: number;
+            lastError: string | null;
+        };
     };
     caches: {
         publicStatus: {
@@ -81,7 +90,7 @@ type ClusterRoleStatus = {
     hostname: string | null;
     pid: number | null;
     runtime: RuntimeSnapshot['runtime'] | null;
-    status: RuntimeSnapshot['services']['worker'] | RuntimeSnapshot['services']['retention'] | RuntimeSnapshot['services']['agentOfflineMonitor'] | null;
+    status: RuntimeSnapshot['services'][keyof RuntimeSnapshot['services']] | null;
 };
 
 type ClusterApiStatus = {
@@ -101,6 +110,7 @@ export type RuntimeClusterStatus = {
     worker: ClusterRoleStatus;
     retention: ClusterRoleStatus;
     agentOfflineMonitor: ClusterRoleStatus;
+    notifier: ClusterRoleStatus;
 };
 
 function getRuntimeStatusDir() {
@@ -163,7 +173,7 @@ function toApiStatus(snapshot: RuntimeSnapshot, nowMs: number): ClusterApiStatus
 
 function toRoleStatus(
     snapshot: RuntimeSnapshot,
-    role: 'worker' | 'retention' | 'agentOfflineMonitor',
+    role: keyof RuntimeSnapshot['services'],
     nowMs: number,
 ): ClusterRoleStatus {
     return {
@@ -175,7 +185,8 @@ function toRoleStatus(
         hostname: snapshot.hostname,
         pid: snapshot.pid,
         runtime: snapshot.runtime,
-        status: snapshot.services[role],
+        // Snapshots written before the notifier role existed lack its key.
+        status: snapshot.services[role] ?? null,
     };
 }
 
@@ -195,12 +206,13 @@ async function readSnapshotFile(filePath: string): Promise<RuntimeSnapshot | nul
 
 export async function getRuntimeClusterStatus(): Promise<RuntimeClusterStatus> {
     const nowMs = Date.now();
-    const [allSnapshot, apiSnapshot, workerSnapshot, retentionSnapshot, offlineSnapshot] = await Promise.all([
+    const [allSnapshot, apiSnapshot, workerSnapshot, retentionSnapshot, offlineSnapshot, notifierSnapshot] = await Promise.all([
         readSnapshotFile(getSnapshotFile('all')),
         readSnapshotFile(getSnapshotFile('api')),
         readSnapshotFile(getSnapshotFile('worker')),
         readSnapshotFile(getSnapshotFile('retention')),
         readSnapshotFile(getSnapshotFile('agent-offline-monitor')),
+        readSnapshotFile(getSnapshotFile('notifier')),
     ]);
 
     return {
@@ -219,6 +231,11 @@ export async function getRuntimeClusterStatus(): Promise<RuntimeClusterStatus> {
             ? toRoleStatus(offlineSnapshot, 'agentOfflineMonitor', nowMs)
             : allSnapshot
                 ? toRoleStatus(allSnapshot, 'agentOfflineMonitor', nowMs)
+                : createEmptyRoleStatus(),
+        notifier: notifierSnapshot
+            ? toRoleStatus(notifierSnapshot, 'notifier', nowMs)
+            : allSnapshot
+                ? toRoleStatus(allSnapshot, 'notifier', nowMs)
                 : createEmptyRoleStatus(),
     };
 }

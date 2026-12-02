@@ -1,4 +1,4 @@
-export const SERVER_ROLES = ['api', 'worker', 'retention', 'agent-offline-monitor'] as const;
+export const SERVER_ROLES = ['api', 'worker', 'retention', 'agent-offline-monitor', 'notifier'] as const;
 
 export type ServerRole = (typeof SERVER_ROLES)[number] | 'all';
 

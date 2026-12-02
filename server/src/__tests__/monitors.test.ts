@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import { initApp } from '../index';
 import prisma from '../lib/prisma';
 import bcrypt from 'bcrypt';
+import { decrypt } from '../lib/crypto';
 
 let app: FastifyInstance;
 let adminToken: string;
@@ -151,6 +152,57 @@ describe('Monitors API (Integration)', () => {
             field: 'authUrl',
             message: 'Auth URL is not allowed: rfc1918-private',
         });
+    });
+
+    it('keeps encrypted credentials when a client echoes the stored payload back', async () => {
+        const previousKey = process.env.ENCRYPTION_KEY;
+        process.env.ENCRYPTION_KEY = 'b'.repeat(64);
+        try {
+            const created = await app.inject({
+                method: 'POST',
+                url: '/api/monitors/',
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: {
+                    name: 'Basic Auth Target',
+                    url: 'https://example.com/private',
+                    authMethod: 'BASIC',
+                    authPayload: 'admin:s3cret',
+                },
+            });
+            expect(created.statusCode).toBe(201);
+            const id = created.json().id;
+
+            const fetched = await app.inject({
+                method: 'GET',
+                url: `/api/monitors/${id}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+            });
+            const storedCiphertext = fetched.json().authPayload as string;
+            expect(storedCiphertext.startsWith('enc:')).toBe(true);
+
+            // Edit form round-trip: everything echoed back, only the name changed.
+            const updated = await app.inject({
+                method: 'PUT',
+                url: `/api/monitors/${id}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { name: 'Renamed', authMethod: 'BASIC', authPayload: storedCiphertext },
+            });
+            expect(updated.statusCode).toBe(200);
+
+            // Omitted payload also keeps it.
+            await app.inject({
+                method: 'PUT',
+                url: `/api/monitors/${id}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { name: 'Renamed again', authMethod: 'BASIC' },
+            });
+
+            const row = await prisma.monitor.findUniqueOrThrow({ where: { id } });
+            expect(decrypt(row.authPayload!)).toBe('admin:s3cret');
+        } finally {
+            if (previousKey === undefined) delete process.env.ENCRYPTION_KEY;
+            else process.env.ENCRYPTION_KEY = previousKey;
+        }
     });
 
     it('should FORBID VIEWER from creating monitors', async () => {

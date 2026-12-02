@@ -8,6 +8,26 @@ import { serverEnv } from './lib/env';
 
 const workerLogger = logger.child({ component: 'check-worker' });
 
+/** Timer delay for an interval in seconds; same floor/minimum as `timer_delay_ms` in apps/agent-rs/src/runtime.rs. */
+export function timerDelayMs(intervalSeconds: number): number {
+    const ms = Math.floor(intervalSeconds * 1000);
+    return Number.isFinite(ms) && ms >= 1 ? ms : 1;
+}
+
+/**
+ * Fixed-rate schedule, same as `next_slot` in apps/agent-rs/src/runtime.rs:
+ * the first slot after `previousDue` (a planned start) that is still later
+ * than `now`. Slots missed by a long check are skipped, not run in a burst.
+ */
+export function nextSlot(previousDue: number, intervalMs: number, now: number): number {
+    const next = previousDue + intervalMs;
+    if (next > now) {
+        return next;
+    }
+    const skipped = Math.floor((now - next) / Math.max(intervalMs, 1)) + 1;
+    return next + intervalMs * skipped;
+}
+
 interface CheckWorkerOptions {
     decryptAuthPayload?: (ciphertext: string) => string;
 }
@@ -83,22 +103,28 @@ export class CheckWorker {
         };
     }
 
-    private scheduleMonitor(monitor: Monitor) {
+    /**
+     * Checks start every `intervalSeconds` from the planned start, not from the
+     * end of the previous check, so the period does not stretch by the check
+     * duration. `previousDue` is the planned start of the run that just ended.
+     */
+    private scheduleMonitor(monitor: Monitor, previousDue?: number) {
         if (!this.running) return;
 
-        const delayMs = monitor.intervalSeconds * 1000;
+        const intervalMs = timerDelayMs(monitor.intervalSeconds);
+        const now = Date.now();
+        const due = previousDue === undefined ? now + intervalMs : nextSlot(previousDue, intervalMs, now);
 
         const timer = setTimeout(async () => {
             if (!this.running) return;
             await this.runMonitorCheck(monitor);
-            // Re-schedule after check completes
-            // Re-fetch monitor to get latest settings
+            // Re-fetch monitor to get latest settings, then take the next slot.
             try {
                 const updated = await this.prisma.monitor.findUnique({
                     where: { id: monitor.id },
                 });
                 if (updated && updated.isActive && updated.agentId === null && this.running) {
-                    this.scheduleMonitor(updated);
+                    this.scheduleMonitor(updated, due);
                 } else {
                     this.timers.delete(monitor.id);
                 }
@@ -107,7 +133,7 @@ export class CheckWorker {
                 workerLogger.error({ err, monitorId: monitor.id }, 'Failed to fetch monitor for rescheduling');
                 this.timers.delete(monitor.id);
             }
-        }, delayMs);
+        }, due - now);
 
         this.timers.set(monitor.id, timer);
     }

@@ -1,18 +1,15 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { logAction } from './auditService';
 import { logger } from '../lib/logger';
-import { TelegramNotifier } from './telegram';
-import { ZulipNotifier } from './zulip';
-import { decrypt } from '../lib/crypto';
-import { buildAgentOfflineMessage, htmlToNotifierText } from './notificationMessages';
+import { buildAgentOfflineMessage } from './notificationMessages';
+import { enqueueNotification } from './notifications';
 
 const DEFAULT_INTERVAL_MS = 10_000;
 const offlineMonitorLogger = logger.child({ component: 'agent-offline-monitor' });
 
 export class AgentOfflineMonitorService {
     private timer: NodeJS.Timeout | null = null;
-    private telegramNotifier = new TelegramNotifier();
-    private zulipNotifier = new ZulipNotifier();
     private lastRunAt: string | null = null;
     private lastDurationMs: number | null = null;
     private lastMarkedOfflineCount = 0;
@@ -76,13 +73,20 @@ export class AgentOfflineMonitorService {
                 return 0;
             }
 
-            const res = await prisma.agent.updateMany({
-                where: { id: { in: toOffline.map((agent) => agent.id) } },
-                data: { status: 'OFFLINE' },
+            // Status change and its notifications commit together. The ONLINE
+            // guard skips an agent whose heartbeat landed after the read above.
+            const res = await prisma.$transaction(async (tx) => {
+                const updated = await tx.agent.updateMany({
+                    where: { id: { in: toOffline.map((agent) => agent.id) }, status: 'ONLINE' },
+                    data: { status: 'OFFLINE' },
+                });
+                if (updated.count > 0) {
+                    await this.enqueueOfflineNotifications(tx, toOffline);
+                }
+                return updated;
             });
             if (res.count > 0) {
                 await logAction('AGENT_OFFLINE', null, { agentIds: toOffline.map((agent) => agent.id) });
-                await this.sendOfflineNotifications(toOffline);
             }
 
             this.lastRunAt = new Date().toISOString();
@@ -98,7 +102,8 @@ export class AgentOfflineMonitorService {
         }
     }
 
-    private async sendOfflineNotifications(
+    private async enqueueOfflineNotifications(
+        tx: Prisma.TransactionClient,
         agents: Array<{
             id: string;
             name: string;
@@ -107,56 +112,21 @@ export class AgentOfflineMonitorService {
             _count: { monitors: number };
         }>
     ): Promise<void> {
-        const settings = await prisma.notificationSettings.findFirst();
+        const settings = await tx.notificationSettings.findFirst();
         if (!settings) {
             return;
         }
 
         for (const agent of agents) {
-            const message = buildAgentOfflineMessage(
-                agent.name,
-                agent.lastSeen,
-                agent.offlineAfterSec,
-                {
+            await enqueueNotification(tx, {
+                scope: 'SYSTEM',
+                monitorId: null,
+                eventType: 'AGENT_OFFLINE',
+                message: buildAgentOfflineMessage(agent.name, agent.lastSeen, agent.offlineAfterSec, {
                     appBaseUrl: settings.appBaseUrl,
                     monitorsCount: agent._count.monitors,
-                }
-            );
-
-            if (settings.telegramEnabled && settings.telegramBotToken && settings.telegramChatId) {
-                const result = await this.telegramNotifier.send({
-                    botToken: decrypt(settings.telegramBotToken),
-                    chatId: settings.telegramChatId,
-                }, message);
-
-                await prisma.notificationHistory.create({
-                    data: {
-                        monitorId: null,
-                        channel: 'TELEGRAM',
-                        status: result.success ? 'SUCCESS' : 'FAILED',
-                        error: result.error || null,
-                    },
-                });
-            }
-
-            if (settings.zulipEnabled && settings.zulipBotEmail && settings.zulipApiKey && settings.zulipServerUrl) {
-                const result = await this.zulipNotifier.send({
-                    botEmail: settings.zulipBotEmail,
-                    apiKey: decrypt(settings.zulipApiKey),
-                    serverUrl: settings.zulipServerUrl,
-                    stream: settings.zulipStream || 'alerts',
-                    topic: settings.zulipTopic || 'uptime-monitor',
-                }, htmlToNotifierText(message));
-
-                await prisma.notificationHistory.create({
-                    data: {
-                        monitorId: null,
-                        channel: 'ZULIP',
-                        status: result.success ? 'SUCCESS' : 'FAILED',
-                        error: result.error || null,
-                    },
-                });
-            }
+                }),
+            });
         }
     }
 }

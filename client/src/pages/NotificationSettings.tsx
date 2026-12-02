@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../api';
 import type { NotificationSettingsResponse } from '../api';
+import { getApiErrorMessage } from '../lib/apiErrors';
 
 export default function NotificationSettings() {
     const navigate = useNavigate();
@@ -64,12 +65,13 @@ export default function NotificationSettings() {
                 botEmail: settings.zulipBotEmail,
                 apiKey: settings.zulipApiKey,
                 serverUrl: settings.zulipServerUrl,
-                stream: settings.zulipStream,
-                topic: settings.zulipTopic,
+                // Same defaults the server applies to system notifications.
+                stream: settings.zulipStream || 'alerts',
+                topic: settings.zulipTopic || 'uptime-monitor',
             });
-            alert(res.data.success ? 'Test message sent' : 'Failed to send');
-        } catch {
-            alert('Failed to send test message');
+            alert(res.data.success ? 'Test message sent' : `Failed to send: ${res.data.error ?? 'unknown error'}`);
+        } catch (err) {
+            alert(getApiErrorMessage(err, 'Failed to send test message'));
         } finally {
             setTestingZulip(false);
         }

@@ -17,9 +17,11 @@ import {
  */
 export const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 
+const retryDelayMs = (retryCount: number) => retryCount * 1000;
+
 const RETRY_CONFIG = {
     retries: 3,
-    retryDelay: (retryCount: number) => retryCount * 1000,
+    retryDelay: retryDelayMs,
     retryCondition: (error: AxiosError) => {
         if (isBlockedTargetError(error)) {
             return false;
@@ -35,7 +37,16 @@ export interface CheckHttpClientOptions {
     allowPrivateTargets?: boolean;
     /** Test hook: resolver behind the guarded lookup. */
     baseLookup?: Parameters<typeof createGuardedLookup>[0];
+    /**
+     * Called before each retry with the time the failed attempt took plus the
+     * delay before the next one. The check subtracts it from `responseTimeMs`,
+     * like `retry_overhead` in apps/agent-rs/src/checker/http.rs.
+     */
+    onRetryOverhead?: (ms: number) => void;
 }
+
+const ATTEMPT_STARTED_AT = Symbol('attemptStartedAt');
+type StampedConfig = { [ATTEMPT_STARTED_AT]?: number };
 
 /**
  * One axios client per check: own cookie jar, retries, response size cap
@@ -57,6 +68,21 @@ export function createCheckHttpClient(options: CheckHttpClientOptions = {}): Axi
         ...guard,
     } as Parameters<typeof axios.create>[0]));
 
-    axiosRetry(client, RETRY_CONFIG);
+    // Stamp every attempt (axios-retry re-sends the same config object).
+    client.interceptors.request.use((config) => {
+        (config as StampedConfig)[ATTEMPT_STARTED_AT] = Date.now();
+        return config;
+    });
+
+    const onRetryOverhead = options.onRetryOverhead;
+    axiosRetry(client, {
+        ...RETRY_CONFIG,
+        onRetry: (retryCount, _error, config) => {
+            const startedAt = (config as StampedConfig)[ATTEMPT_STARTED_AT];
+            if (onRetryOverhead && startedAt !== undefined) {
+                onRetryOverhead(Date.now() - startedAt + retryDelayMs(retryCount));
+            }
+        },
+    });
     return client;
 }

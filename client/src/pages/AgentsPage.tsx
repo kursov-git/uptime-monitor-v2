@@ -269,7 +269,7 @@ export default function AgentsPage() {
                                 {copyMessage && <span>{copyMessage}</span>}
                             </div>
                             <div className="agents-snippet-help">
-                                Example: update `/etc/uptime-agent.env`, then `systemctl restart uptime-agent`.
+                                Example: update `/etc/uptime-agent-rs.env`, then `systemctl restart uptime-agent-rs`.
                             </div>
                         </div>
 

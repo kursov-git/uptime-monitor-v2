@@ -2,7 +2,6 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import type { CheckResult, PublicStatusBucket, PublicStatusMonitor, PublicStatusResponse } from '@uptime-monitor/shared';
 import prisma from '../lib/prisma';
 import { logger } from '../lib/logger';
-import { FlappingService } from './flapping';
 
 const publicStatusLogger = logger.child({ component: 'public-status' });
 
@@ -211,7 +210,6 @@ export async function buildPublicStatusSnapshot(db: PrismaClient = prisma): Prom
         const monitorHistory = historyByMonitorId.get(monitor.id) ?? createEmptyBucketSeries(seriesStart);
         const total24h = monitorHistory.reduce((sum, bucket) => sum + bucket.totalChecks, 0);
         const up24h = monitorHistory.reduce((sum, bucket) => sum + bucket.upChecks, 0);
-        const state = FlappingService.getDiagnosticState(monitor.id);
         const status = getPublicMonitorStatus(monitor);
 
         return {
@@ -223,7 +221,7 @@ export async function buildPublicStatusSnapshot(db: PrismaClient = prisma): Prom
             dnsRecordType: monitor.dnsRecordType as PublicStatusMonitor['dnsRecordType'],
             method: monitor.method,
             isActive: monitor.isActive,
-            status: state && status === 'down' ? 'down' : status,
+            status,
             lastCheck: serializeLastCheck(monitor.checkResults[0]),
             uptimePercent24h: total24h > 0 ? ((up24h / total24h) * 100).toFixed(1) : '—',
             history24h: monitorHistory.map(toPublicStatusBucket),

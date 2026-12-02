@@ -4,7 +4,7 @@ import prisma from '../lib/prisma';
 import { authenticateJWT, authenticateSseJWT, requireAdmin, blockApiKeyWrites } from '../lib/auth';
 import { validateMonitorInputWithOptions, CreateMonitorBody } from '../lib/validation';
 import { logAction } from '../services/auditService';
-import { FlappingService } from '../services/flapping';
+import { toFlappingStateView } from '../services/flapping';
 import { sseService } from '../services/sse';
 import { agentSseService } from '../services/agentSse';
 import { decrypt } from '../lib/crypto';
@@ -52,28 +52,20 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     orderBy: { timestamp: 'desc' },
                     take: 1,
                 },
+                alertState: true,
             },
             orderBy: { createdAt: 'desc' },
         });
 
-        const result = monitors.map(m => {
-            const state = FlappingService.getDiagnosticState(m.id);
-            const isFlapping = state ? state.consecutiveFailures > 0 && !state.notified : false;
-
-            return {
-                ...m,
-                agentName: m.agent?.name || null,
-                requestBody: m.requestBody ?? null,
-                lastCheck: m.checkResults[0] || null,
-                checkResults: undefined,
-                flappingState: state ? {
-                    isFlapping,
-                    consecutiveFailures: state.consecutiveFailures,
-                    firstFailureTime: state.firstFailureTime ? new Date(state.firstFailureTime).toISOString() : null,
-                    lastError: state.lastError,
-                } : null,
-            };
-        });
+        const result = monitors.map(m => ({
+            ...m,
+            agentName: m.agent?.name || null,
+            requestBody: m.requestBody ?? null,
+            lastCheck: m.checkResults[0] || null,
+            checkResults: undefined,
+            alertState: undefined,
+            flappingState: toFlappingStateView(m.alertState),
+        }));
 
         return result;
     });
@@ -97,6 +89,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 agent: {
                     select: { id: true, name: true },
                 },
+                alertState: true,
             },
         });
 
@@ -104,21 +97,14 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 return reply.status(404).send({ error: 'Monitor not found' });
             }
 
-            const state = FlappingService.getDiagnosticState(monitor.id);
-            const isFlapping = state ? state.consecutiveFailures > 0 && !state.notified : false;
-
             return {
                 ...monitor,
                 agentName: monitor.agent?.name || null,
                 requestBody: monitor.requestBody ?? null,
                 lastCheck: monitor.checkResults[0] || null,
                 checkResults: undefined,
-                flappingState: state ? {
-                    isFlapping,
-                    consecutiveFailures: state.consecutiveFailures,
-                    firstFailureTime: state.firstFailureTime ? new Date(state.firstFailureTime).toISOString() : null,
-                    lastError: state.lastError,
-                } : null,
+                alertState: undefined,
+                flappingState: toFlappingStateView(monitor.alertState),
             };
         }
     );
@@ -260,6 +246,11 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             }
 
             const body = request.body;
+            // GET returns the stored payload encrypted; a client that sends it
+            // back unchanged means "keep it", not "encrypt this string again".
+            const authPayloadInput = body.authPayload !== undefined && existing.authPayload !== null && body.authPayload === existing.authPayload
+                ? undefined
+                : body.authPayload;
             const errors = validateMonitorInputWithOptions({
                 name: body.name ?? existing.name,
                 serviceName: body.serviceName ?? existing.serviceName ?? undefined,
@@ -277,7 +268,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 headers: body.headers ?? existing.headers ?? undefined,
                 authMethod: body.authMethod ?? existing.authMethod,
                 authUrl: body.authUrl ?? existing.authUrl ?? undefined,
-                authPayload: body.authPayload ?? (existing.authPayload ? decrypt(existing.authPayload) : undefined),
+                authPayload: authPayloadInput ?? (existing.authPayload ? decrypt(existing.authPayload) : undefined),
                 authTokenRegex: body.authTokenRegex ?? existing.authTokenRegex ?? undefined,
                 sslExpiryEnabled: body.sslExpiryEnabled ?? existing.sslExpiryEnabled,
                 sslExpiryThresholdDays: body.sslExpiryThresholdDays ?? existing.sslExpiryThresholdDays,
@@ -309,7 +300,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     headers: body.headers ?? existing.headers,
                     authMethod: body.authMethod ?? existing.authMethod,
                     authUrl: body.authUrl ?? existing.authUrl,
-                    authPayload: body.authPayload ?? (existing.authPayload ? decrypt(existing.authPayload) : null),
+                    authPayload: authPayloadInput ?? (existing.authPayload ? decrypt(existing.authPayload) : null),
                     authTokenRegex: body.authTokenRegex ?? existing.authTokenRegex,
                     sslExpiryEnabled: body.sslExpiryEnabled ?? existing.sslExpiryEnabled,
                     sslExpiryThresholdDays: body.sslExpiryThresholdDays ?? existing.sslExpiryThresholdDays,

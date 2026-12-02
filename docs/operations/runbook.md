@@ -27,6 +27,7 @@ Services:
 - `worker` -> `SERVER_ROLE=worker`
 - `retention` -> `SERVER_ROLE=retention`
 - `agent-offline-monitor` -> `SERVER_ROLE=agent-offline-monitor`
+- `notifier` -> `SERVER_ROLE=notifier` (sends queued notifications; exactly one)
 - `client`
 
 Recommended defaults:
@@ -37,7 +38,7 @@ Recommended defaults:
 - explicit `DATABASE_URL`
 - `TRUST_PROXY=true` when the API sits behind the `client` nginx reverse proxy
 - explicit edge allowlists once trusted operator/agent source ranges are known
-- keep `DB_INIT_ON_START=true` only for the one-shot `migrate` service; keep `DB_INIT_ON_START=false` for `server`, `worker`, `retention`, and `agent-offline-monitor` when using SQLite
+- keep `DB_INIT_ON_START=true` only for the one-shot `migrate` service; keep `DB_INIT_ON_START=false` for `server`, `worker`, `retention`, `agent-offline-monitor`, and `notifier` when using SQLite
 - keep `server` behind `depends_on: migrate: condition: service_completed_successfully`
 - keep background roles behind `depends_on: server: condition: service_healthy` so split workers do not touch SQLite before the API is up
 
@@ -106,7 +107,7 @@ SQLite note:
   - `foreign_keys=ON`
 - in split-runtime mode, Prisma migration + seed must run only from the dedicated one-shot `migrate` service; concurrent startup DB init from long-lived runtime containers can lock SQLite and create restart loops
 - in the current split compose, Prisma migration + seed are isolated in the one-shot `migrate` service; ordinary API restarts must not rerun Prisma
-- rollout order still matters: on SQLite, `migrate` must complete successfully, then the API container must become healthy, before `worker`, `retention`, and `agent-offline-monitor` are started or recreated
+- rollout order still matters: on SQLite, `migrate` must complete successfully, then the API container must become healthy, before `worker`, `retention`, `agent-offline-monitor`, and `notifier` are started or recreated
 - retention cleanup now runs in smaller batches with bounded retry on temporary
   `SQLITE_BUSY` lock collisions
 - SSE paths are proxied separately from ordinary `/api/` traffic with:
@@ -118,6 +119,28 @@ SQLite note:
   evidence and inspect recent agent/network logs
 - if Telegram notifications fail with connect timeout or `ENETUNREACH`, verify host egress to `api.telegram.org:443`
   before changing application code; direct Telegram egress may be blocked by provider or routing, and `TELEGRAM_API_BASE_URL` exists for relay/proxy override
+  (the setting matters in the `notifier` container, which does the sending, and in `server` for the settings test button)
+
+### Notifications: queue and delivery
+
+Producers (API, worker, agent-offline-monitor) only write `NotificationOutbox`
+rows; the `notifier` container sends them. Flow and retry rules:
+`docs/architecture/system-overview.md`, "Notification Flow".
+
+- `notifier` down or not deployed: alerts are not lost, they wait in the
+  outbox and go out when it starts (rows older than 24 h are dropped as
+  `FAILED`). Check `cluster.notifier` in `/health/runtime`: `present`,
+  `fresh`, `status.pendingCount`, `status.lastError`.
+- a growing `pendingCount` with `lastFailedCount` > 0: the channel is failing;
+  `docker compose -f docker-compose.split.yml logs --tail=100 notifier` shows
+  `Notification delivery failed, will retry` with the error. Rows of one
+  channel go strictly in order, so one stuck row holds the channel up to
+  6 attempts (about 8 min) before it is marked `FAILED`.
+- never run two `notifier` containers against one database: both would send
+  the same row.
+- monitor alert state (`MonitorAlertState`) survives restarts; restarting
+  `server` or `worker` mid-outage does not resend DOWN and does not lose the
+  recovery.
 
 ### Compose health snapshot
 
@@ -171,6 +194,12 @@ docker compose -f docker-compose.split.yml restart retention
 docker compose -f docker-compose.split.yml restart agent-offline-monitor
 ```
 
+### Restart notifier only
+
+```bash
+docker compose -f docker-compose.split.yml restart notifier
+```
+
 ### Rebuild and restart the whole split stack
 
 ```bash
@@ -180,7 +209,7 @@ docker compose -f docker-compose.split.yml up -d --build
 Expected startup order:
 - `migrate` completes successfully
 - `server` becomes healthy
-- `worker`, `retention`, and `agent-offline-monitor` start
+- `worker`, `retention`, `agent-offline-monitor`, and `notifier` start
 
 ## Claude Code SSH Operations
 
@@ -798,7 +827,7 @@ docker compose -f docker-compose.split.yml up -d --build
 If TLS state was not copied:
 
 ```bash
-docker compose -f docker-compose.split.yml up -d --build client certbot server worker retention agent-offline-monitor
+docker compose -f docker-compose.split.yml up -d --build client certbot server worker retention agent-offline-monitor notifier
 ```
 
 Watch:

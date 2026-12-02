@@ -136,15 +136,15 @@ are now differences from the builtin worker (`packages/checker`).
 12. **DNS** uses hickory-resolver with the `/etc/resolv.conf` name servers, no
     hosts file, no search domains, no cache — as c-ares `dns.resolve*`; timeouts
     and retry counts are hickory defaults (5 s × 2), not c-ares'.
-13. **Response time excludes retries** (since 2026-12-02). `responseTimeMs`
-    leaves out HTTP attempts that were retried and the 1/2/3 s delays before
-    the retries, for both up and down results; TS (agent and builtin worker)
-    reports the whole wall time, so one reset could add seconds to the chart.
-14. **Fixed-rate scheduling** (since 2026-12-02). Checks start every
-    `intervalSeconds` measured from the planned start; a check that overruns
-    skips the missed slots instead of running them in a burst. TS re-arms the
-    timer after the check (and the result POST), so its period is
-    `intervalSeconds` + check duration.
+13. ~~Response time excludes retries~~ — no longer a difference: since PI-33
+    the TS checker used by the builtin worker also leaves out retried HTTP
+    attempts and the 1/2/3 s delays (`onRetryOverhead` in
+    `packages/checker/src/httpClient.ts`). Rule: `responseTimeMs` = wall time
+    minus retried attempts and retry delays, for up and down results.
+14. ~~Fixed-rate scheduling~~ — no longer a difference: since PI-33 the builtin
+    worker uses the same fixed-rate slots (`nextSlot` in `server/src/worker.ts`).
+    Rule: checks start every `intervalSeconds` from the planned start; a check
+    that overruns skips the missed slots instead of running them in a burst.
 15. **Oversized responses are not retried** (since 2026-12-02): a body over
     32 MiB fails the check with code `ERR_RESPONSE_TOO_LARGE` and is not
     downloaded again; axios-retry in the TS checker retries it up to 3 times.

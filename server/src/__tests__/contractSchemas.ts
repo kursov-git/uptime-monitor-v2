@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const isoDate = z.string().datetime();
 export const uuid = z.string().uuid();
 
-const serverRoleSchema = z.enum(['all', 'api', 'worker', 'retention', 'agent-offline-monitor']);
+const serverRoleSchema = z.enum(['all', 'api', 'worker', 'retention', 'agent-offline-monitor', 'notifier']);
 
 const runtimeFlagsSchema = z.object({
     agentApiEnabled: z.boolean(),
@@ -57,6 +57,16 @@ const agentOfflineMonitorStatusSchema = z.object({
     lastError: z.string().nullable(),
 });
 
+const notifierStatusSchema = z.object({
+    running: z.boolean(),
+    lastRunAt: isoDate.nullable(),
+    lastDurationMs: z.number().nullable(),
+    lastSentCount: z.number(),
+    lastFailedCount: z.number(),
+    pendingCount: z.number(),
+    lastError: z.string().nullable(),
+});
+
 const clusterProcessBaseSchema = z.object({
     present: z.boolean(),
     fresh: z.boolean(),
@@ -82,6 +92,7 @@ export const runtimeHealthResponseSchema = z.object({
         worker: workerStatusSchema,
         retention: retentionStatusSchema,
         agentOfflineMonitor: agentOfflineMonitorStatusSchema,
+        notifier: notifierStatusSchema,
     }),
     streams: z.object({
         browserSse: z.object({
@@ -135,6 +146,9 @@ export const runtimeHealthResponseSchema = z.object({
         }),
         agentOfflineMonitor: clusterProcessBaseSchema.extend({
             status: agentOfflineMonitorStatusSchema.nullable(),
+        }),
+        notifier: clusterProcessBaseSchema.extend({
+            status: notifierStatusSchema.nullable(),
         }),
     }),
 });

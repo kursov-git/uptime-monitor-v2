@@ -1,14 +1,29 @@
 export type Role = 'ADMIN' | 'VIEWER';
 export const CURRENT_AGENT_VERSION = '1.1.0';
-export type MonitorType = 'HTTP' | 'TCP' | 'DNS';
-export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS';
-export type BodyAssertionType =
-    | 'NONE'
-    | 'AUTO'
-    | 'CONTAINS'
-    | 'REGEX'
-    | 'JSON_PATH_EQUALS'
-    | 'JSON_PATH_CONTAINS';
+// Allowed values of string columns (SQLite has no enums; see AGENTS.md).
+// The server validates input against these lists. The client build cannot
+// import values from this CommonJS package, only the types below.
+export const MONITOR_TYPES = ['HTTP', 'TCP', 'DNS'] as const;
+export const DNS_RECORD_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
+export const BODY_ASSERTION_TYPES = [
+    'NONE',
+    'AUTO',
+    'CONTAINS',
+    'REGEX',
+    'JSON_PATH_EQUALS',
+    'JSON_PATH_CONTAINS',
+] as const;
+export const AUTH_METHODS = ['NONE', 'BASIC', 'FORM_LOGIN', 'CSRF_FORM_LOGIN'] as const;
+/** Methods the checker sends as-is (SUPPORTED_HTTP_METHODS in packages/checker). */
+export const HTTP_METHODS = ['GET', 'DELETE', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'PURGE', 'LINK', 'UNLINK'] as const;
+/** Monitor interval bounds in whole seconds (Monitor.intervalSeconds). */
+export const MONITOR_INTERVAL_MIN_SECONDS = 1;
+export const MONITOR_INTERVAL_MAX_SECONDS = 86400;
+
+export type MonitorType = (typeof MONITOR_TYPES)[number];
+export type DnsRecordType = (typeof DNS_RECORD_TYPES)[number];
+export type BodyAssertionType = (typeof BODY_ASSERTION_TYPES)[number];
+export type AuthMethod = (typeof AUTH_METHODS)[number];
 
 export interface SslCheckSnapshot {
     expiresAt: string | null;
@@ -102,7 +117,8 @@ export interface MonitorFormData {
 
     authMethod: string;
     authUrl: string;
-    authPayload: string;
+    /** Omitted on update: the server keeps the saved (encrypted) credentials. */
+    authPayload?: string;
     authTokenRegex: string;
     sslExpiryEnabled?: boolean;
     sslExpiryThresholdDays?: number;

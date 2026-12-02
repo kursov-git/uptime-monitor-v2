@@ -108,4 +108,30 @@ describe('Notifications API (Integration)', () => {
         const stored = await prisma.notificationSettings.findFirstOrThrow();
         expect(stored.telegramBotToken).toBe('123456:ABCDEFsecret');
     });
+
+    it('rejects out-of-range retention and flapping settings', async () => {
+        for (const payload of [
+            { retentionDays: -1 },
+            { retentionDays: 0 },
+            { retentionDays: 1.5 },
+            { flappingFailCount: 0 },
+            { flappingIntervalSec: '300' },
+        ]) {
+            const res = await app.inject({
+                method: 'PUT',
+                url: '/api/notifications/settings',
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload,
+            });
+            expect(res.statusCode, JSON.stringify(payload)).toBe(400);
+        }
+
+        const ok = await app.inject({
+            method: 'PUT',
+            url: '/api/notifications/settings',
+            headers: { Authorization: `Bearer ${adminToken}` },
+            payload: { retentionDays: 5, flappingFailCount: 3, flappingIntervalSec: 300 },
+        });
+        expect(ok.statusCode).toBe(200);
+    });
 });

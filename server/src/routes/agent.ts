@@ -1,4 +1,5 @@
 import { FastifyInstance } from 'fastify';
+import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import prisma from '../lib/prisma';
 import { authenticateAgent } from '../services/agentAuth';
@@ -7,11 +8,10 @@ import { logAction } from '../services/auditService';
 import { persistAgentResults } from '../services/agentResults';
 import { serverEnv } from '../lib/env';
 import { FlappingService } from '../services/flapping';
-import { TelegramNotifier } from '../services/telegram';
-import { ZulipNotifier } from '../services/zulip';
-import { decrypt } from '../lib/crypto';
+import { enqueueNotification } from '../services/notifications';
 import { resolveAgentGeo } from '../services/geoip';
-import { buildAgentOnlineMessage, htmlToNotifierText } from '../services/notificationMessages';
+import { buildAgentOnlineMessage } from '../services/notificationMessages';
+import { MONITOR_ALERT_SELECT, MONITOR_CHECK_SELECT } from '../lib/monitorSelect';
 import { buildAcceptedAgentResults, buildAgentJobsResponse, buildFlappingCheckContext } from './agentRouteModel';
 
 const resultItemSchema = z.object({
@@ -42,74 +42,37 @@ const heartbeatSchema = z.object({
     inFlightChecks: z.number().int().nonnegative().optional(),
 });
 
-const telegramNotifier = new TelegramNotifier();
-const zulipNotifier = new ZulipNotifier();
-
-async function sendAgentOnlineNotifications(agent: {
-    id: string;
-    name: string;
-    status: string;
-}, previousLastSeen: Date, recoveredAt: Date): Promise<void> {
-    if (agent.status === 'ONLINE') {
-        return;
-    }
-
+async function enqueueAgentOnlineNotification(
+    tx: Prisma.TransactionClient,
+    agent: { id: string; name: string },
+    previousLastSeen: Date,
+    recoveredAt: Date,
+): Promise<void> {
     const [settings, monitorsCount] = await Promise.all([
-        prisma.notificationSettings.findFirst(),
-        prisma.monitor.count({ where: { agentId: agent.id } }),
+        tx.notificationSettings.findFirst(),
+        tx.monitor.count({ where: { agentId: agent.id } }),
     ]);
 
     if (!settings) {
         return;
     }
 
-    const message = buildAgentOnlineMessage(
-        agent.name,
-        previousLastSeen,
-        {
+    await enqueueNotification(tx, {
+        scope: 'SYSTEM',
+        monitorId: null,
+        eventType: 'AGENT_ONLINE',
+        message: buildAgentOnlineMessage(agent.name, previousLastSeen, {
             appBaseUrl: settings.appBaseUrl,
             monitorsCount,
             offlineDurationSec: (recoveredAt.getTime() - previousLastSeen.getTime()) / 1000,
-        }
-    );
-
-    if (settings.telegramEnabled && settings.telegramBotToken && settings.telegramChatId) {
-        const result = await telegramNotifier.send({
-            botToken: decrypt(settings.telegramBotToken),
-            chatId: settings.telegramChatId,
-        }, message);
-
-        await prisma.notificationHistory.create({
-            data: {
-                monitorId: null,
-                channel: 'TELEGRAM',
-                status: result.success ? 'SUCCESS' : 'FAILED',
-                error: result.error || null,
-            },
-        });
-    }
-
-    if (settings.zulipEnabled && settings.zulipBotEmail && settings.zulipApiKey && settings.zulipServerUrl) {
-        const result = await zulipNotifier.send({
-            botEmail: settings.zulipBotEmail,
-            apiKey: decrypt(settings.zulipApiKey),
-            serverUrl: settings.zulipServerUrl,
-            stream: settings.zulipStream || 'alerts',
-            topic: settings.zulipTopic || 'uptime-monitor',
-        }, htmlToNotifierText(message));
-
-        await prisma.notificationHistory.create({
-            data: {
-                monitorId: null,
-                channel: 'ZULIP',
-                status: result.success ? 'SUCCESS' : 'FAILED',
-                error: result.error || null,
-            },
-        });
-    }
+        }),
+    });
 }
 
 export default async function agentRoutes(fastify: FastifyInstance) {
+    // One instance per app: its flapping-settings cache (60 s) outlives a request.
+    const flappingService = new FlappingService(prisma);
+
     fastify.get('/stream', {
         preHandler: [authenticateAgent],
     }, async (request, reply) => {
@@ -159,29 +122,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                 isActive: true,
                 agentId: agent.id,
             },
-            select: {
-                id: true,
-                serviceName: true,
-                type: true,
-                url: true,
-                dnsRecordType: true,
-                method: true,
-                intervalSeconds: true,
-                timeoutSeconds: true,
-                expectedStatus: true,
-                expectedBody: true,
-                requestBody: true,
-                bodyAssertionType: true,
-                bodyAssertionPath: true,
-                headers: true,
-                authMethod: true,
-                authUrl: true,
-                authPayload: true,
-                authTokenRegex: true,
-                sslExpiryEnabled: true,
-                sslExpiryThresholdDays: true,
-                updatedAt: true,
-            },
+            select: MONITOR_CHECK_SELECT,
             orderBy: { createdAt: 'asc' },
         });
 
@@ -212,34 +153,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                 id: { in: monitorIds },
                 agentId: agent.id,
             },
-            select: {
-                id: true,
-                name: true,
-                serviceName: true,
-                url: true,
-                type: true,
-                dnsRecordType: true,
-                method: true,
-                intervalSeconds: true,
-                timeoutSeconds: true,
-                expectedStatus: true,
-                expectedBody: true,
-                requestBody: true,
-                bodyAssertionType: true,
-                bodyAssertionPath: true,
-                headers: true,
-                authMethod: true,
-                authUrl: true,
-                authPayload: true,
-                authTokenRegex: true,
-                sslExpiryEnabled: true,
-                sslExpiryThresholdDays: true,
-                isActive: true,
-                isPublic: true,
-                agentId: true,
-                createdAt: true,
-                updatedAt: true,
-            },
+            select: MONITOR_ALERT_SELECT,
         });
         const allowedSet = new Set(allowedMonitors.map(m => m.id));
         const allowedMonitorMap = new Map(allowedMonitors.map((monitor) => [monitor.id, monitor]));
@@ -254,8 +168,9 @@ export default async function agentRoutes(fastify: FastifyInstance) {
         failed.push(...persisted.failed);
 
         if (persisted.persistedKeys.length > 0) {
+            // Alert state and queued notifications only: delivery runs in the
+            // notifier role, so a slow Telegram does not delay this response.
             const persistedKeySet = new Set(persisted.persistedKeys);
-            const flappingService = new FlappingService(prisma);
 
             for (const result of acceptedResults) {
                 if (!persistedKeySet.has(result.idempotencyKey)) {
@@ -313,24 +228,30 @@ export default async function agentRoutes(fastify: FastifyInstance) {
             return reply.status(401).send({ error: 'Agent not found' });
         }
 
-        const updated = await prisma.agent.update({
-            where: { id: agent.id },
-            data: {
-                ...(reportedVersion ? { agentVersion: reportedVersion } : {}),
-                lastSeen: recoveredAt,
-                lastSeenIp: geo.ip,
-                lastSeenCountry: geo.country,
-                lastSeenCity: geo.city,
-                status: 'ONLINE',
-            },
-            select: {
-                heartbeatIntervalSec: true,
-            },
+        const cameOnline = agent.status !== 'ONLINE';
+        const updated = await prisma.$transaction(async (tx) => {
+            const row = await tx.agent.update({
+                where: { id: agent.id },
+                data: {
+                    ...(reportedVersion ? { agentVersion: reportedVersion } : {}),
+                    lastSeen: recoveredAt,
+                    lastSeenIp: geo.ip,
+                    lastSeenCountry: geo.country,
+                    lastSeenCity: geo.city,
+                    status: 'ONLINE',
+                },
+                select: {
+                    heartbeatIntervalSec: true,
+                },
+            });
+            if (cameOnline) {
+                await enqueueAgentOnlineNotification(tx, agent, currentAgent.lastSeen, recoveredAt);
+            }
+            return row;
         });
 
-        if (agent.status !== 'ONLINE') {
+        if (cameOnline) {
             await logAction('AGENT_ONLINE', null, { agentId: agent.id });
-            await sendAgentOnlineNotifications(agent, currentAgent.lastSeen, recoveredAt);
         }
 
         return {
