@@ -62,6 +62,7 @@ Services expected there:
 - `uptime-server-retention`
 - `uptime-server-agent-offline`
 - `uptime-server-notifier` (since 2026-12-02, PI-33: sends queued Telegram/Zulip notifications)
+- `api.telegram.org` is pinned to `149.154.167.220` in `server` and `notifier` (`extra_hosts`; the DNS address is blocked from this host, runbook "Telegram egress")
 - `uptime-client`
 - `certbot`
 

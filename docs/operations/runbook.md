@@ -121,6 +121,30 @@ SQLite note:
   before changing application code; direct Telegram egress may be blocked by provider or routing, and `TELEGRAM_API_BASE_URL` exists for relay/proxy override
   (the setting matters in the `notifier` container, which does the sending, and in `server` for the settings test button)
 
+### Telegram egress
+
+Checked 2026-12-02 from `uptime-main`: `api.telegram.org` resolves to
+`149.154.166.110` (IPv4) and an IPv6 address; the host has no IPv6, and TCP to
+`149.154.166.110:443` times out (blocked). `149.154.167.220` is reachable and
+serves the Bot API with a valid `api.telegram.org` certificate. The split
+compose therefore pins `api.telegram.org` to `${TELEGRAM_API_IP:-149.154.167.220}`
+via `extra_hosts` in `server` (settings test button) and `notifier` (delivery).
+
+If deliveries start failing with `Telegram connect timeout` / growing
+`cluster.notifier.status.pendingCount`:
+
+```bash
+# from the host, without a token: TCP to the pinned address, then the Bot API answer
+timeout 6 bash -c '</dev/tcp/149.154.167.220/443' && echo open
+curl -4 -sS -m 8 --resolve api.telegram.org:443:149.154.167.220 https://api.telegram.org/bot0:invalid/getMe
+# expect {"ok":false,"error_code":401,...}
+```
+
+Pick another reachable Telegram address, set `TELEGRAM_API_IP=<ip>` in
+`/root/uptime-monitor/.env`, and `docker compose -f docker-compose.split.yml up -d server notifier`.
+If none is reachable, the alternative is a relay outside Russia and
+`TELEGRAM_API_BASE_URL` (the relay sees the bot token in the URL).
+
 ### Notifications: queue and delivery
 
 Producers (API, worker, agent-offline-monitor) only write `NotificationOutbox`

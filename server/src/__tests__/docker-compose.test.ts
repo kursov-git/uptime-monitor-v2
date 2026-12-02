@@ -23,6 +23,8 @@ describe('Docker Compose Smoke', () => {
         expect(compose).toContain('SERVER_ROLE=retention');
         expect(compose).toContain('SERVER_ROLE=agent-offline-monitor');
         expect(compose).toContain('SERVER_ROLE=notifier');
+        // Telegram pin for the production host (runbook "Telegram egress"), in server and notifier.
+        expect(compose.match(/api\.telegram\.org:\$\{TELEGRAM_API_IP:-149\.154\.167\.220\}/g)).toHaveLength(2);
         expect(compose).toContain('condition: service_completed_successfully');
         expect(compose).toContain('command: ["node", "-e", "process.exit(0)"]');
         expect(compose).toContain('DB_INIT_ON_START=true');

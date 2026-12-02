@@ -29,6 +29,12 @@ services:
       context: .
       dockerfile: ./server/Dockerfile
     container_name: ${API_CONTAINER_NAME:-uptime-server-api}
+    # api.telegram.org's DNS address is unreachable from the production host
+    # (TCP blocked, checked 2026-12-02); this Telegram address serves the Bot
+    # API with a valid certificate. Override TELEGRAM_API_IP in .env if it
+    # stops working (runbook "Telegram egress").
+    extra_hosts:
+      - "api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"
     restart: unless-stopped
     environment:
       - DATABASE_URL=file:/data/uptime.db
@@ -142,6 +148,12 @@ services:
       context: .
       dockerfile: ./server/Dockerfile
     container_name: ${NOTIFIER_CONTAINER_NAME:-uptime-server-notifier}
+    # api.telegram.org's DNS address is unreachable from the production host
+    # (TCP blocked, checked 2026-12-02); this Telegram address serves the Bot
+    # API with a valid certificate. Override TELEGRAM_API_IP in .env if it
+    # stops working (runbook "Telegram egress").
+    extra_hosts:
+      - "api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}"
     restart: unless-stopped
     environment:
       - DATABASE_URL=file:/data/uptime.db
