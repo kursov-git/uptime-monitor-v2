@@ -6,6 +6,37 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Server image retries `migrate` on a locked SQLite (`main@9397450`)
+
+Host:
+- `uptime-main`
+
+Why:
+- both API outages of 2026-12-02 came from `migrate` exiting with `database is
+  locked` while other roles wrote; reproduced locally (WAL, a held write lock):
+  `migrate deploy` exits 1 after ~8 s; with `retry-on-sqlite-lock.sh` it
+  succeeds once the lock is released
+
+Changes:
+- DB backup `/data/backups/uptime-20261202T192802Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261202-pre-lock-retry.tgz`; images tagged
+  `uptime-monitor-{server,worker,migrate,retention,agent-offline-monitor,notifier}:pre-20261202-lockretry`
+- rsync (dry run: Dockerfile, entrypoint, helper, its test), build of the six
+  server-image services
+- rollout in the safe order (runbook "Restarting `server` alone"): stop
+  worker/retention/agent-offline-monitor/notifier, `up -d server`, `up -d
+  --no-deps` the rest; API restart 19:31:21-19:31:25 (4 s, planned)
+- verified: `migrate` exit 0 ("No pending migrations"), helper present in all
+  running server-image containers, `cluster.*` fresh for all five roles,
+  `/status` and `/api/public/status` 200, no error-level logs, Telegram pin
+  intact
+- not run: a throwaway `migrate` against the live volume under load (declined
+  by the session's permission filter); the retry is verified locally only
+
+Rollback:
+- retag `uptime-monitor-*:pre-20261202-lockretry` as `:latest`, extract the
+  source tarball, then the same safe order without `--build`
+
 ### Telegram notifications enabled; `api.telegram.org` pinned; 57 s API outage
 
 Host:
