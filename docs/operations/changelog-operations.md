@@ -6,6 +6,59 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Control plane on `main@b53ba26`: squashed migrations, no credentials in the monitor API; 65 s API outage
+
+Host:
+- `uptime-main`
+
+Why:
+- owner decisions after PI-33: squash the drifted Prisma history into one
+  baseline; stop returning monitor credentials and unmasked headers; client
+  review fixes; agents registered `OFFLINE`
+
+Changes:
+- DB backup `/data/backups/uptime-20261202T144800Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261202-pre-squash.tgz`; images tagged
+  `uptime-monitor-{server,worker,migrate,retention,agent-offline-monitor,notifier,client}:pre-20261202-squash`
+- rsync (dry run first, only files of `b53ba26`); the 9 old migration
+  directories and `20261202120000_alert_state_and_notification_outbox` removed
+  by name from `/root/uptime-monitor/server/prisma/migrations`
+- copy of the backup in a throwaway `migrate` container: `deploy` without
+  resolve -> P3018 (expected); `migrate resolve --applied 20261202150000_init`
+  -> `deploy` "No pending migrations", `status` up to date, `migrate diff`
+  empty, `integrity_check` ok
+
+Incident (14:53:01-14:54:06 UTC, API down 65 s):
+- the resolve on the live volume ran while all roles were up, and its output
+  was filtered by `grep`; it did not record the migration (`migrate status`
+  said "not yet applied", which I did not gate on) and `up -d` was started
+- the new `migrate` container failed with P3018 at 14:53:05 (first `CREATE
+  TABLE` failed, 0 steps applied); `server` and the background roles stayed
+  `Created`, only `client` ran
+- fixed forward: the resolve re-run with the roles stopped printed "marked as
+  applied" (14:53:51; the failed row is `rolled_back`), `up -d` again; API up
+  at 14:54:06
+- impact: about 8 builtin-worker checks missed (14:53-14:54); remote agents
+  buffered and re-sent, no agent results lost; no notifications were due
+  (channels disabled)
+- why the first resolve did not take is not established (hypothesis: SQLite
+  write contention with the running roles, as in the local load test; the
+  output was not captured). Runbook "Prisma migrations" now stops the writers
+  first and requires the "marked as applied" line
+
+Verified after:
+- `post-deploy-smoke-check.sh` passed; `cluster.*` present and fresh for all
+  five roles; no error-level logs in 2 min; `migrate status` up to date and
+  `migrate diff` live DB vs schema empty; both agents `ONLINE`
+
+Rollback:
+- images: retag `uptime-monitor-*:pre-20261202-squash` as `:latest`, extract
+  `/root/backups/uptime-monitor-src-20261202-pre-squash.tgz` into `/root`;
+  the old image's `migrate` sees all its migrations applied plus an unknown
+  applied `20261202150000_init` row (ignored), then `up -d` without `--build`
+- DB: `scripts/restore-db.sh /data/backups/uptime-20261202T144800Z.db` (loses
+  results written since 14:48 UTC)
+
 ### Control plane on `main@4417dbe`: alert state in the DB, notification outbox, `notifier` role (PI-33)
 
 Host:

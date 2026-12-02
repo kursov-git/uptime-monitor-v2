@@ -153,12 +153,23 @@ rows; the `notifier` container sends them. Flow and retry rules:
   stay in `_prisma_migrations` and Prisma ignores them.
 - Any other existing database created from the old history needs the same
   one-time step before deploying, or `migrate deploy` fails with P3018
-  ("table already exists"):
+  ("table already exists") and the API does not start. Stop the writers
+  first, run the resolve, and continue only if it prints
+  `Migration 20261202150000_init marked as applied.` (on production a resolve
+  run while all roles were writing silently did not take; cause not
+  established, see changelog 2026-12-02):
 
 ```bash
+docker compose -f docker-compose.split.yml stop worker retention agent-offline-monitor notifier server
 docker run --rm --entrypoint sh -v uptime-monitor_db-data:/data -e DATABASE_URL=file:/data/uptime.db \
-  -w /app/server uptime-monitor-migrate:latest -c 'npx prisma@5.22.0 migrate resolve --applied 20261202150000_init'
+  -w /app/server uptime-monitor-migrate:latest -c 'npx prisma@5.22.0 migrate resolve --applied 20261202150000_init && npx prisma@5.22.0 migrate status'
+# expect "marked as applied" and "Database schema is up to date!", then:
+docker compose -f docker-compose.split.yml up -d
 ```
+
+- If `migrate` already failed with P3018 on `20261202150000_init`, the same
+  resolve command fixes it (the failed row is marked rolled back, nothing of
+  it was applied); then `up -d` again.
 
 - New schema changes: `npx prisma migrate dev --name <change>` locally, commit
   the migration, deploy as usual. Do not alter tables by hand or with
