@@ -1,5 +1,5 @@
 export type Role = 'ADMIN' | 'VIEWER';
-export const CURRENT_AGENT_VERSION = '1.0.0';
+export const CURRENT_AGENT_VERSION = '1.1.0';
 export type MonitorType = 'HTTP' | 'TCP' | 'DNS';
 export type DnsRecordType = 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS';
 export type BodyAssertionType =

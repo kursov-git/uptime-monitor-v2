@@ -1,0 +1,62 @@
+name: Agent release
+
+# Publishes the static x86_64 uptime-agent-rs binary as a GitHub release.
+# Push a tag `agent-rs-v<version>` matching apps/agent-rs/Cargo.toml on a commit
+# whose CI is green; scripts/install-agent.sh and update-agent.sh download from
+# the release of the version in the checkout.
+
+on:
+  push:
+    tags:
+      - "agent-rs-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Check tag matches crate version
+        run: |
+          crate_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' apps/agent-rs/Cargo.toml | head -n 1)"
+          if [[ "${GITHUB_REF_NAME}" != "agent-rs-v${crate_version}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match crate version ${crate_version}" >&2
+            exit 1
+          fi
+          echo "VERSION=${crate_version}" >> "$GITHUB_ENV"
+
+      - name: Install Rust Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-unknown-linux-musl
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Rust Agent Tests
+        working-directory: apps/agent-rs
+        run: cargo test --locked
+
+      - name: Static Build (x86_64)
+        run: apps/agent-rs/scripts/build-release.sh x86_64
+
+      - name: Prepare Release Assets
+        run: |
+          mkdir release
+          cp apps/agent-rs/dist/x86_64/uptime-agent-rs release/uptime-agent-rs-x86_64
+          release/uptime-agent-rs-x86_64 --version | grep -qx "uptime-agent-rs ${VERSION} (protocol .*)"
+          (cd release && sha256sum uptime-agent-rs-x86_64 > uptime-agent-rs-x86_64.sha256)
+          cat release/uptime-agent-rs-x86_64.sha256
+
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" release/uptime-agent-rs-x86_64 release/uptime-agent-rs-x86_64.sha256 \
+            --title "uptime-agent-rs ${VERSION}" \
+            --notes "Static x86_64 (musl) build of apps/agent-rs ${VERSION}. Install or update: scripts/install-agent.sh / scripts/update-agent.sh (docs/operations/agent-deployment-kit.md)."

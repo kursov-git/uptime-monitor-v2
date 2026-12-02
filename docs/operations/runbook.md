@@ -191,12 +191,12 @@ Run from the Pi as `skris`:
 
 ```bash
 ssh uptime-main 'hostname; whoami; sudo -n true && echo sudo_ok'
-ssh uptime-agent-ruvdsekb 'hostname; whoami; sudo -n true && echo sudo_ok'
+ssh ruvdsekb 'hostname; whoami; sudo -n true && echo sudo_ok'
 ```
 
 Expected result:
 - `uptime-main` returns `onedashmsk`, `claudeops`, `sudo_ok`
-- `uptime-agent-ruvdsekb` returns `ruvdsekb`, `claudeops`, `sudo_ok`
+- `ruvdsekb` returns `ruvdsekb`, `skris`, `sudo_ok` (admin key `~/.ssh/ruvdsekb_admin`)
 
 Current Pi-side files:
 - `/home/skris/.ssh/claude_uptime_ops_ed25519`
@@ -210,7 +210,7 @@ Current VPS-side files:
 
 Do not paste the private key into prompts, docs, repository files, or chat.
 Claude Code should reach the hosts through `ssh uptime-main`
-and `ssh uptime-agent-ruvdsekb` (`cloudruvm1` is retired since 2026-11-19). Check `docs/operations/production-topology.md`
+and `ssh ruvdsekb` (`cloudruvm1` is retired since 2026-11-19; `retzor-nl` is reached from pi2). Check `docs/operations/production-topology.md`
 before using any agent-host alias that is not listed as a trusted live host.
 
 ## TLS And Let's Encrypt
@@ -471,7 +471,7 @@ Practical recommendations:
 
 Troubleshooting:
 - if a body-capable endpoint returns `400`, compare the monitor payload with a known-good `curl` request first
-- verify that the assigned remote agent has refreshed its jobs after a monitor edit; restarting `uptime-agent.service` forces a clean bootstrap
+- verify that the assigned remote agent has refreshed its jobs after a monitor edit; restarting `uptime-agent-rs.service` forces a clean bootstrap
 - if the monitor uses `application/json`, check for invalid JSON in either `Custom Headers` or `Request Body`
 
 ## Login Abuse Signals
@@ -854,9 +854,8 @@ If the public domain stayed the same and agents already use the domain:
 - verify they continue sending heartbeat and results
 
 If the public domain changed, or agents still use the old IP:
-- update `/etc/uptime-agent.env`
-- set `MAIN_SERVER_URL` to the new HTTPS URL
-- restart `uptime-agent.service`
+- update `MAIN_SERVER_URL` in `/etc/uptime-agent-rs.env` to the new HTTPS URL
+- restart `uptime-agent-rs.service`
 
 Verification on the control plane:
 - agents should become or remain `ONLINE`
@@ -910,156 +909,39 @@ If you cannot tolerate agent interruption:
 
 ## Agent Operations
 
-Current production and the canonical repository kit now use the same dockerized agent pattern.
+All agents run the native Rust agent.
 
 Reference:
 - `docs/operations/agent-deployment-kit.md`
 
 Current production expectation:
-- `/opt/uptime-agent/.env`
-- `/opt/uptime-agent/docker-compose.yml`
-- `/opt/uptime-agent/src`
-- `uptime-agent.service`
- 
-Current production hosts also keep a repo checkout under `/home/skris/uptime-agent` as the update source for `local-build` mode.
+- `/usr/local/bin/uptime-agent-rs`
+- `/etc/uptime-agent-rs.env` (`root:root 0600`)
+- `uptime-agent-rs.service`
 
 ## Current Agent Update Flow
 
-For the current trusted production agent hosts listed in
-`docs/operations/production-topology.md`:
-
-1. back up:
-   - `/opt/uptime-agent`
-   - `/home/skris/uptime-agent`
-2. sync updated repo subset:
-   - `package.json`
-   - `package-lock.json`
-   - `apps/`
-   - `packages/`
-   - `deployment/agent`
-   - `scripts`
-3. run:
+Agents run the native Rust binary (`uptime-agent-rs.service`, since 2026-12-02).
+Release, install, update and rollback: `docs/operations/agent-deployment-kit.md`;
+per-host steps: `docs/operations/production-topology.md`, "Agent Update Workflow
+On Current Hosts". Short form on a host, from a checkout of the release commit:
 
 ```bash
-cd /home/skris/uptime-agent
 sudo bash scripts/update-agent.sh
+systemctl status uptime-agent-rs
+journalctl -u uptime-agent-rs -n 50
 ```
 
-4. verify service and container state:
+Rollback to the replaced binary:
 
 ```bash
-systemctl status uptime-agent
-sudo docker compose -f /opt/uptime-agent/docker-compose.yml --env-file /opt/uptime-agent/.env ps
-sudo docker logs --tail=100 uptime-agent
+sudo install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs
+sudo systemctl restart uptime-agent-rs
 ```
 
-5. verify from control plane that:
-- agent is `ONLINE`
-- `lastSeen` updates
-- `agentVersion` updates as expected
-
-## Rollback: Agent Dockerization To Native Runtime
-
-Use this only if a host was migrated to the dockerized agent flow and must be returned to the previous native Node.js service.
-
-Preconditions:
-- you have the pre-migration backups of:
-  - `/etc/uptime-agent.env`
-  - `/etc/systemd/system/uptime-agent.service`
-  - the old working tree such as `/home/skris/uptime-agent-backup-YYYYMMDDTHHMMSSZ.tgz`
-- the old native working tree still contains built agent artifacts or can be rebuilt
-
-For the current production migration on `2026-03-12`, the recorded backup filenames are listed in `docs/operations/changelog-operations.md`.
-
-### Step 1: Stop The Dockerized Agent
-
-```bash
-sudo systemctl stop uptime-agent
-sudo docker compose -f /opt/uptime-agent/docker-compose.yml --env-file /opt/uptime-agent/.env down
-```
-
-Optional cleanup if you want to remove the local container image too:
-
-```bash
-sudo docker image rm uptime-agent:local
-```
-
-### Step 2: Restore The Native Env And systemd Unit
-
-Example:
-
-```bash
-sudo cp /etc/uptime-agent.env.YYYYMMDDTHHMMSSZ.bak /etc/uptime-agent.env
-sudo cp /etc/systemd/system/uptime-agent.service.YYYYMMDDTHHMMSSZ.bak /etc/systemd/system/uptime-agent.service
-sudo systemctl daemon-reload
-```
-
-Verify the restored unit points back to the native Node.js command and not to `/opt/uptime-agent/docker-compose.yml`.
-
-### Step 3: Restore The Old Working Tree
-
-If the pre-migration checkout was archived:
-
-```bash
-sudo rm -rf /home/skris/uptime-agent
-sudo mkdir -p /home/skris/uptime-agent
-sudo tar xzf /home/skris/uptime-agent-backup-YYYYMMDDTHHMMSSZ.tgz -C /home/skris
-```
-
-If the old working tree is still present and intact, verify:
-- expected files exist under `/home/skris/uptime-agent`
-- `apps/agent/dist/index.js` exists, or can be rebuilt before restart
-
-### Step 4: Rebuild The Native Agent If Needed
-
-Use this only if the restored checkout does not already include the built runtime:
-
-```bash
-cd /home/skris/uptime-agent
-npm ci --workspace apps/agent --workspace packages/checker --workspace packages/shared --include-workspace-root=false
-npm --prefix packages/shared run build
-npm --prefix packages/checker run build
-npm --prefix apps/agent run build
-```
-
-### Step 5: Start The Native Service
-
-```bash
-sudo systemctl enable uptime-agent
-sudo systemctl restart uptime-agent
-```
-
-### Step 6: Verify The Rollback
-
-On the host:
-
-```bash
-systemctl status uptime-agent
-journalctl -u uptime-agent -n 100 --no-pager
-```
-
-Confirm:
-- the service is the restored native unit
-- logs no longer mention docker compose
-- the process is running the native agent entrypoint
-
-On the control plane, verify:
-- the agent becomes `ONLINE`
-- `lastSeen` advances
-- `/api/agent/heartbeat` and `/api/agent/results` return `200`
-
-### Failure Cases
-
-If the native service does not start:
-- confirm `/etc/uptime-agent.env` was restored from the correct backup
-- confirm the working tree matches the restored unit paths
-- confirm `apps/agent/dist/index.js` exists
-- rebuild the native checkout before retrying
-
-If the agent starts but stays `OFFLINE`:
-- verify `MAIN_SERVER_URL`
-- verify `AGENT_TOKEN`
-- inspect control-plane logs for `301`, `401`, `403`, `502`, or TLS errors
+`ruvdsekb` keeps its old docker agent (`uptime-agent.service`, `/opt/uptime-agent`)
+disabled; switching back to it:
+`systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`.
 
 ## Agent Token Operations
 
@@ -1094,10 +976,9 @@ Check in this order.
 1. Agent host service:
 
 ```bash
-systemctl status uptime-agent
-journalctl -u uptime-agent -n 100 --no-pager
-sudo docker compose -f /opt/uptime-agent/docker-compose.yml --env-file /opt/uptime-agent/.env ps
-sudo docker logs --tail=100 uptime-agent
+systemctl status uptime-agent-rs
+journalctl -u uptime-agent-rs -n 100 --no-pager
+uptime-agent-rs --version
 ```
 
 2. Control-plane health:
@@ -1155,11 +1036,11 @@ Agent:
 - `ENCRYPTION_KEY_1` where encrypted auth payloads are used
 
 Agent encryption notes:
-- deployment kit hosts should use `ENCRYPTION_KEY_1`
+- agent hosts should use `ENCRYPTION_KEY_1`
 - the value must be the same 64-character hex string as the control-plane `ENCRYPTION_KEY`
 - fallback `ENCRYPTION_KEY` is supported by the agent runtime for custom deployments, but is not the preferred deployment kit path
 
 ## Legacy Warnings
 
-- do not assume a live agent host uses registry-image mode; production currently uses `local-build`
+- the docker agent kit (`/opt/uptime-agent`, `local-build`/registry-image modes) is retired; only `ruvdsekb` still has it, disabled, for rollback
 - do not assume port `22`; use `2332`

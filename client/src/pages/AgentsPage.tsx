@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Agent, agentsApi } from '../api';
 import {
-    buildAgentDockerRun,
     buildAgentEnvSnippet,
     buildAgentInstallScript,
     buildAgentSystemdSnippet,
@@ -142,9 +141,6 @@ export default function AgentsPage() {
         ? buildAgentSystemdSnippet(defaultServerUrl, createdToken)
         : '';
 
-    const dockerRunSnippet = createdToken
-        ? buildAgentDockerRun(defaultServerUrl, createdToken)
-        : '';
 
     const copySnippet = async (value: string, successLabel: string) => {
         if (!value) return;
@@ -288,21 +284,11 @@ export default function AgentsPage() {
                         </div>
 
                         <div className="agents-snippet-block">
-                            <div className="agents-snippet-title">Alternative: systemd + docker compose</div>
-                            <textarea readOnly value={systemdSnippet} rows={12} className="agents-snippet-textarea" />
+                            <div className="agents-snippet-title">Alternative: manual install (release binary, x86_64)</div>
+                            <textarea readOnly value={systemdSnippet} rows={16} className="agents-snippet-textarea" />
                             <div className="agents-copy-row">
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => copySnippet(systemdSnippet, 'Copied systemd snippet')}>
-                                    Copy Systemd Snippet
-                                </button>
-                            </div>
-                        </div>
-
-                        <div className="agents-snippet-block">
-                            <div className="agents-snippet-title">Alternative: plain docker run</div>
-                            <textarea readOnly value={dockerRunSnippet} rows={14} className="agents-snippet-textarea" />
-                            <div className="agents-copy-row">
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => copySnippet(dockerRunSnippet, 'Copied docker run snippet')}>
-                                    Copy Docker Run
+                                <button type="button" className="btn btn-secondary btn-sm" onClick={() => copySnippet(systemdSnippet, 'Copied manual install commands')}>
+                                    Copy Manual Install
                                 </button>
                             </div>
                         </div>

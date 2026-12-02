@@ -1,9 +1,9 @@
 [package]
 name = "uptime-agent-rs"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 publish = false
-description = "Native Rust remote agent for uptime-monitor-v2 (parity port of apps/agent + packages/checker)"
+description = "Native Rust remote agent for uptime-monitor-v2"
 license = "UNLICENSED"
 
 [[bin]]

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-    buildAgentDockerRun,
+    CURRENT_AGENT_VERSION,
     buildAgentEnvSnippet,
+    buildAgentInstallScript,
+    buildAgentSystemdSnippet,
     formatAgentLocation,
     getAgentApiErrorMessage,
     getAgentAttentionFlags,
@@ -10,13 +12,14 @@ import {
     summarizeAgents,
 } from '../lib/agentsView';
 import type { Agent } from '../api';
+import { CURRENT_AGENT_VERSION as SHARED_CURRENT_AGENT_VERSION } from '@uptime-monitor/shared';
 
 function agent(overrides: Partial<Agent> = {}): Agent {
     return {
         id: 'agent-1',
         name: 'cloudruvm1',
         status: 'ONLINE',
-        agentVersion: '1.0.0',
+        agentVersion: CURRENT_AGENT_VERSION,
         heartbeatIntervalSec: 30,
         offlineAfterSec: 90,
         lastSeen: '2026-03-12T18:00:00.000Z',
@@ -66,7 +69,7 @@ describe('agentsView helpers', () => {
             needsAttention: true,
             versionState: 'OUTDATED',
         }));
-        expect(getAgentVersionLabel('0.9.0')).toBe('0.9.0 (expected 1.0.0)');
+        expect(getAgentVersionLabel('0.9.0')).toBe(`0.9.0 (expected ${CURRENT_AGENT_VERSION})`);
         expect(getAgentVersionLabel(null)).toBe('unknown');
     });
 
@@ -81,10 +84,20 @@ describe('agentsView helpers', () => {
         }))).toBe('Unknown location');
     });
 
+    it('keeps the client agent version in sync with packages/shared and the Rust crate', () => {
+        expect(CURRENT_AGENT_VERSION).toBe(SHARED_CURRENT_AGENT_VERSION);
+    });
+
     it('builds registration snippets from the issued server URL and token', () => {
         expect(buildAgentEnvSnippet('https://status.example.com', 'token-1')).toContain('MAIN_SERVER_URL=https://status.example.com');
         expect(buildAgentEnvSnippet('', 'token-1')).toContain('MAIN_SERVER_URL=https://your-uptime-host.example.com');
-        expect(buildAgentDockerRun('https://status.example.com', 'token-1')).toContain('-e AGENT_TOKEN=token-1');
+        expect(buildAgentEnvSnippet('https://status.example.com', 'token-1')).not.toContain('AGENT_DEPLOYMENT_MODE');
+        expect(buildAgentInstallScript('https://status.example.com', 'token-1')).toContain('AGENT_TOKEN="token-1"');
+        const manual = buildAgentSystemdSnippet('https://status.example.com', 'token-1');
+        expect(manual).toContain(`/releases/download/agent-rs-v${CURRENT_AGENT_VERSION}/uptime-agent-rs-x86_64`);
+        expect(manual).toContain('AGENT_TOKEN=token-1');
+        expect(manual).toContain('sudo systemctl enable --now uptime-agent-rs');
+        expect(manual).not.toContain('docker');
     });
 
     it('extracts agent API errors without trusting arbitrary thrown values', () => {

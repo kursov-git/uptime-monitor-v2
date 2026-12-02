@@ -345,6 +345,29 @@ async fn http_retries_idempotent_request_after_reset() {
     assert!(r.response_time_ms < 1000, "{}", r.response_time_ms);
 }
 
+// Responses over the 32 MiB cap fail the check and are not retried.
+#[tokio::test]
+async fn http_response_over_cap_fails_without_retry() {
+    use uptime_agent::checker::http::MAX_RESPONSE_BYTES;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls2 = calls.clone();
+    let body = vec![b'a'; MAX_RESPONSE_BYTES + 1];
+    let srv = serve(move |_| {
+        calls2.fetch_add(1, Ordering::SeqCst);
+        reply_with(200, &[("Content-Type", "application/octet-stream")], &body)
+    })
+    .await;
+    let mut i = input(&srv.url("/big"));
+    i.timeout_seconds = 30.0;
+    let r = checker().perform_check(&i).await;
+    assert!(!r.is_up, "{r:?}");
+    assert_eq!(
+        r.error.as_deref(),
+        Some(format!("maxContentLength size of {MAX_RESPONSE_BYTES} exceeded").as_str())
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "not retried");
+}
+
 // A check that fails after retries also reports only the last attempt.
 #[tokio::test]
 async fn http_failed_check_response_time_excludes_retries() {

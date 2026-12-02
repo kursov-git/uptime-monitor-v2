@@ -1,28 +1,34 @@
 # uptime-agent-rs — native Rust remote agent
 
-A single static binary that speaks the same `/api/agent/*` protocol as the
-TypeScript agent (`apps/agent` + `packages/checker`) and runs the same checks,
-without Node.js or Docker. Target: small VPS and Raspberry Pi hosts.
+The remote agent of uptime-monitor-v2: one static binary that speaks the
+`/api/agent/*` protocol and runs HTTP/TCP/DNS checks, without Node.js or
+Docker. Target: small VPS and Raspberry Pi hosts.
 
-Status (2026-12-02): built and tested on pi2 (aarch64) against a mock and a
-real local control plane; running as a canary agent on `retzor-nl` (x86_64, CI
-artifact) since 2026-12-01, soak in progress.
+Status (2026-12-02): the only agent. Runs on `retzor-nl` (since 2026-12-01)
+and `ruvdsekb` (since 2026-12-02); release binaries come from GitHub releases
+`agent-rs-v<version>` (`.github/workflows/agent-rs-release.yml`); install and
+update: `docs/operations/agent-deployment-kit.md`.
 
-Decision (owner, 2026-12-02): the remote agent moves fully to Rust. This crate
-is the canonical remote agent. The TypeScript agent (`apps/agent`) stays only
-until `ruvdsekb` is switched (backlog PI-32) and is then retired. The TS checker
+Decision (owner, 2026-12-02): the remote agent is Rust only. It started as a
+parity port of the TypeScript agent (`apps/agent`, removed on 2026-12-02 after
+`ruvdsekb` switched; see git history for it). The TS checker
 (`packages/checker`) stays, because the control plane's builtin worker uses it.
 Agent behaviour is no longer bound to TS parity: deliberate differences are
 listed below, and the differential test against the TS checker remains a
 regression guard for the check semantics both still share.
 
+Version: the crate version is the agent version reported as `agentVersion`; it
+must equal `CURRENT_AGENT_VERSION` in `packages/shared` and
+`client/src/lib/agentsView.ts` (tests assert both). Release: bump all three,
+merge, then push the tag `agent-rs-v<version>`.
+
 ## Layout and parity map
 
-| Rust | TypeScript reference |
+| Rust | TypeScript reference (agent files: git history before 2026-12-02) |
 |---|---|
-| `src/config.rs` | `apps/agent/src/config.ts` |
-| `src/protocol.rs`, `src/crypto.rs` | `apps/agent/src/agentProtocol.ts` |
-| `src/runtime.rs`, `src/main.rs` | `apps/agent/src/index.ts` |
+| `src/config.rs` | `apps/agent/src/config.ts` (removed) |
+| `src/protocol.rs`, `src/crypto.rs` | `apps/agent/src/agentProtocol.ts` (removed) |
+| `src/runtime.rs`, `src/main.rs` | `apps/agent/src/index.ts` (removed) |
 | `src/checker/mod.rs`, `http.rs`, `tcp.rs`, `dns.rs` | `packages/checker/src/index.ts` (+ axios, axios-retry, follow-redirects, tough-cookie behaviour) |
 | `src/checker/body.rs` | `packages/checker/src/bodyAssertions.ts` |
 | `src/checker/ssl.rs` | `packages/checker/src/sslSnapshot.ts` |
@@ -64,9 +70,10 @@ cargo test --test ts_differential -- --ignored        # needs node + `npm ci && 
 AGENT_BIN=dist/aarch64/uptime-agent-rs cargo test --test runtime_mock -- --nocapture
 ```
 
-- `tests/parity_fixtures.rs` — the shared JSON fixtures in
-  `packages/checker/test/fixtures/parity/` and `apps/agent/test/fixtures/parity/`;
-  the TS side asserts the same files in `*/test/parity-fixtures.test.ts`.
+- `tests/parity_fixtures.rs` — the shared check fixtures in
+  `packages/checker/test/fixtures/parity/` (the TS checker asserts the same
+  files) and the protocol fixtures in `tests/fixtures/agent-protocol.json`;
+  also that the crate version equals `CURRENT_AGENT_VERSION`.
 - `tests/checker_local.rs` — HTTP/TCP/DNS/TLS checks against local servers
   (auth flows, cookie jar, redirects, retries and their timeout budget, gzip,
   certificate snapshots, DNS records from a local UDP server).
@@ -78,8 +85,7 @@ AGENT_BIN=dist/aarch64/uptime-agent-rs cargo test --test runtime_mock -- --nocap
   control plane: jobs, SSE resync with `Last-Event-ID`, 503 backoff, heartbeat
   `RESYNC_JOBS`, batched results with failed POSTs retained, encrypted auth
   payload, concurrency cap, buffer overflow, SIGTERM flush, exit codes, RSS.
-  `AGENT_BIN=<script that execs node apps/agent/dist/index.js>` runs the same
-  test against the TS agent (it passes too).
+  Before its removal the TS agent passed the same test via `AGENT_BIN`.
 
 ## Measured (pi2, aarch64, 2026-11-29)
 
@@ -89,10 +95,11 @@ AGENT_BIN=dist/aarch64/uptime-agent-rs cargo test --test runtime_mock -- --nocap
 | RSS in `runtime_mock` (2–3 jobs, 1 s interval) | VmHWM 2.7–2.8 MB | VmRSS 86–94 MB, VmHWM 119 MB |
 | RSS against real local control plane (6 monitors) | 2.7–3.3 MB | not measured |
 
-## Known differences from the TypeScript agent
+## Known differences from the TypeScript agent / TS checker
 
 Deliberate; each is either unavoidable or a fix of a TS defect that does not
-change the wire contract.
+change the wire contract. Since the TS agent is gone, the ones about checks
+are now differences from the builtin worker (`packages/checker`).
 
 1. **TLS error texts.** rustls cannot tell a self-signed leaf from an unknown
    issuer, so it reports `unable to verify the first certificate` where Node
@@ -138,6 +145,9 @@ change the wire contract.
     skips the missed slots instead of running them in a burst. TS re-arms the
     timer after the check (and the result POST), so its period is
     `intervalSeconds` + check duration.
+15. **Oversized responses are not retried** (since 2026-12-02): a body over
+    32 MiB fails the check with code `ERR_RESPONSE_TOO_LARGE` and is not
+    downloaded again; axios-retry in the TS checker retries it up to 3 times.
 
 TS behaviours kept on purpose (parity, not endorsement):
 - an SSE stream that ends cleanly reconnects immediately, without backoff;

@@ -36,7 +36,7 @@ Roadmap policy:
 
 As of 2026-06-11:
 - control plane is production-ready and deployed in split-runtime mode
-- trusted live remote agents are deployed and reporting version `1.0.0`; historical revoked agent records may still exist in the control plane
+- live remote agents run the native Rust agent and report their build version (`CURRENT_AGENT_VERSION` in `packages/shared`); historical revoked agent records may still exist in the control plane
 - public status page is live at `/status` with selected monitors, 24h uptime summary, and a derived incident timeline
 - HTTPS monitors can optionally track certificate expiry and emit warning/recovery notifications without marking the monitor `DOWN`
 - ordinary HTTP/HTTPS monitors can now send raw request bodies for body-capable methods, with parity between builtin worker and remote agents
@@ -110,20 +110,20 @@ Use them only for historical context, not for current operational decisions.
 │       ├── active/
 │       └── completed/                  # includes completed design-system rollout record
 ├── apps/
-│   ├── agent/                          # remote agent runtime (TypeScript, retiring after PI-32)
-│   └── agent-rs/                       # native Rust agent, canonical since 2026-12-02 (canary on retzor-nl)
+│   └── agent-rs/                       # remote agent (native Rust, static binary)
 ├── client/                             # React + Vite UI
 ├── server/                             # Fastify + Prisma backend
 ├── packages/
 │   ├── checker/                        # shared HTTP check engine
 │   └── shared/                         # shared TS types/constants
 ├── deployment/
-│   └── agent/                          # docker/systemd kit + native unit uptime-agent-rs.service
+│   └── agent/                          # systemd unit uptime-agent-rs.service
 ├── scripts/
 │   ├── backup-db.sh
 │   ├── restore-db.sh
 │   ├── runtime-status.sh
-│   ├── install-agent.sh
+│   ├── agent-rs-release.sh             # shared: release download + sha256 check
+│   ├── install-agent.sh                # Rust agent: install as systemd service
 │   ├── update-agent.sh
 │   ├── uninstall-agent.sh
 │   └── loadtest-agent-results.mjs
@@ -151,12 +151,17 @@ Current recommended production mode:
 
 ### Remote Agents
 
-Implemented in `apps/agent/`.
+Implemented in `apps/agent-rs/`: one static Rust binary (~3 MB RSS, no
+Node.js/Docker) run by `uptime-agent-rs.service`. Owner decision 2026-12-02:
+the remote agent is Rust only; the TypeScript agent (`apps/agent`) was removed
+after `ruvdsekb` switched (PI-32). Releases: tag `agent-rs-v<version>` →
+`.github/workflows/agent-rs-release.yml` → GitHub release used by
+`scripts/install-agent.sh` / `update-agent.sh`.
 
 Agent responsibilities:
 - bootstrap monitor jobs from `/api/agent/jobs`
 - subscribe to `/api/agent/stream`
-- execute checks via `@uptime-monitor/checker`
+- execute checks with its own checker (`apps/agent-rs/src/checker/`), same check semantics as `packages/checker` used by the builtin worker
 - buffer and batch result delivery to `/api/agent/results`
 - send heartbeat to `/api/agent/heartbeat`
 - report `agentVersion`
@@ -164,11 +169,8 @@ Agent responsibilities:
 - execute configured raw request bodies for assigned `POST`/`PUT`/`PATCH`-style synthetic checks
 - execute `TCP` and `DNS` monitor jobs with the same shared checker contract used by the builtin worker
 
-`apps/agent-rs/` is the native Rust agent (one static binary, ~3 MB RSS, no
-Node.js/Docker). Owner decision 2026-12-02: the remote agent moves fully to
-Rust; `apps/agent-rs` is canonical, the TypeScript agent is retired once
-`ruvdsekb` is switched (PI-32). Known differences, decision and measurements:
-`apps/agent-rs/README.md`.
+Deliberate differences from the builtin worker's TS checker, decision and
+measurements: `apps/agent-rs/README.md`.
 
 ## Production Topology
 
@@ -178,8 +180,8 @@ Important operational facts:
 - SSH is expected on port `2332`, not `22`
 - current operator workstation uses SSH aliases for the main hosts
 - control plane is currently deployed in split-runtime compose mode
-- trusted live remote production agents are running as dockerized `systemd + docker compose` services using the repository deployment kit in `local-build` mode
-- the same docker-based deployment kit is the canonical path for future agent hosts as well
+- live remote agents run the native Rust agent (`uptime-agent-rs.service`); `ruvdsekb` keeps its old docker files disabled for rollback
+- new agent hosts: `scripts/install-agent.sh` (`docs/operations/agent-deployment-kit.md`)
 
 Search hygiene:
 - use `rg` or `rg --files` for source inventory; default search excludes ignored generated/runtime paths and archived docs
@@ -222,11 +224,10 @@ For visual review and screenshot-based feedback:
 
 ### Always do these
 
-- Validate env changes against `server/src/lib/env.ts`, `apps/agent/src/config.ts` and `apps/agent-rs/src/config.rs`.
+- Validate env changes against `server/src/lib/env.ts` and `apps/agent-rs/src/config.rs`.
 - Keep API contracts aligned with `packages/shared` when appropriate.
 - Keep agent and server behavior aligned when touching heartbeat, jobs, results, or SSE.
-- Agent runtime behaviour changes go to `apps/agent-rs`; `apps/agent` (TS) only gets fixes needed until it is retired.
-- Check semantics shared by the builtin worker (`packages/checker`) and `apps/agent-rs` change in both, with the shared parity fixtures (`*/test/fixtures/parity/`); `cargo test` and `npm run test:checker` assert the same files. Deliberate agent-only differences are listed in `apps/agent-rs/README.md`.
+- Check semantics shared by the builtin worker (`packages/checker`) and `apps/agent-rs` change in both, with the shared parity fixtures (`packages/checker/test/fixtures/parity/`); `cargo test` and `npm run test:checker` assert the same files. Deliberate agent-only differences are listed in `apps/agent-rs/README.md`.
 - Keep docs current when touching runtime roles, routes, scripts, migrations, or deployment behavior.
 - Use `fastify.inject()` in server tests.
 - Preserve SQLite compatibility unless a deliberate migration plan is part of the task.
@@ -304,7 +305,7 @@ Use these commands after meaningful changes.
 npm run ci:local
 ```
 
-`npm run ci:local` is the canonical local gate for ordinary code changes. It runs the TypeScript contract scan, builds shared packages, runs checker/server/client/agent tests, runs client lint, and builds server/client/agent.
+`npm run ci:local` is the canonical local gate for ordinary code changes. It runs the TypeScript contract scan, builds shared packages, runs checker/server/client tests, runs client lint, and builds server/client. The Rust agent's gate is `cargo test` in `apps/agent-rs` (CI job `agent-rs`).
 
 Run browser e2e separately when the change touches deployed user flows or public status behavior:
 
@@ -320,7 +321,6 @@ Use the narrowest meaningful gate while iterating, then `npm run ci:local` befor
 |---|---|
 | typed API/runtime/test contracts | `npm run check:contracts` |
 | shared checker logic | `npm run test:checker` |
-| agent config or runtime | `npm run test:agent` |
 | native Rust agent (`apps/agent-rs`) | `cd apps/agent-rs && cargo test`; parity vs the TS checker: `cargo test --test ts_differential -- --ignored` (needs `npm run build:shared`) |
 | server routes, services, or env | `npm run test:server` |
 | client UI or API wrappers | `npm run test:client && npm run lint:client` |
@@ -349,7 +349,7 @@ These are real remaining gaps, not hypothetical ones.
 - production still runs on SQLite
 - no full metrics/observability stack yet
 - no Postgres deployment path yet
-- remote agent deployment now uses one canonical docker/systemd repository kit, though individual hosts can still differ in infrastructure provider and network shape
+- remote agent deployment uses one path: the Rust agent release binary + `uptime-agent-rs.service` via `scripts/install-agent.sh`, though individual hosts can still differ in infrastructure provider and network shape
 
 ## Documentation Maintenance Rules
 

@@ -26,7 +26,6 @@ use crate::protocol::{
     calculate_sse_reconnect_delay_ms, iso_now, job_key_version, parse_sse_event,
     should_resync_jobs_from_sse_event, AgentJob, BufferedResult,
 };
-use crate::AGENT_PROTOCOL_VERSION;
 
 /// undici's default `bodyTimeout`/`headersTimeout` (Node `fetch` in the TS agent).
 const SSE_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -454,7 +453,7 @@ impl AgentRuntime {
                 reqwest::Method::POST,
                 "/api/agent/heartbeat",
                 Some(json!({
-                    "agentVersion": AGENT_PROTOCOL_VERSION,
+                    "agentVersion": crate::AGENT_VERSION,
                     "queueSize": queue_size,
                     "inFlightChecks": in_flight,
                 })),

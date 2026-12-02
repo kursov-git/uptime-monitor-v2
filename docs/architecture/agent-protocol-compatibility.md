@@ -15,9 +15,14 @@ This policy applies to the authenticated agent-facing routes:
 - `POST /api/agent/heartbeat`
 
 It also applies to the corresponding shared TypeScript payload shapes and to
-both agent runtime implementations: `apps/agent/` (TypeScript, canonical) and
-`apps/agent-rs/` (native Rust port). Older agents of either kind must keep
-working with a newer control plane.
+the agent runtime `apps/agent-rs/` (native Rust; the TypeScript agent was
+removed on 2026-12-02). Older agents, including TypeScript agents still running
+on hosts nobody has switched yet, must keep working with a newer control plane.
+
+`agentVersion` in heartbeats is the agent build version (crate version of
+`apps/agent-rs`, `CURRENT_AGENT_VERSION` in `packages/shared`), not a protocol
+version; the wire protocol stays `1.0.0` (`AGENT_PROTOCOL_VERSION`, printed by
+`uptime-agent-rs --version`).
 
 ## Default Rule
 
@@ -69,9 +74,8 @@ Whenever the agent protocol changes:
 1. update route-level validation and runtime behavior
 2. update any affected shared types
 3. update contract tests and snapshots
-4. update both agents (`apps/agent/`, `apps/agent-rs/`) and the shared parity
-   fixtures (`apps/agent/test/fixtures/parity/`,
-   `packages/checker/test/fixtures/parity/`) that both test suites assert
+4. update the agent (`apps/agent-rs/`) and its protocol fixtures
+   (`apps/agent-rs/tests/fixtures/agent-protocol.json`)
 5. update this document or `system-overview.md` when semantics changed
 
 Contract tests are the enforcement point for payload stability.

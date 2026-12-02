@@ -154,8 +154,22 @@ async fn target_checks_match_ts_fixtures() {
     }
 }
 
+// The UI marks every agentVersion other than CURRENT_AGENT_VERSION as outdated.
+#[test]
+fn crate_version_matches_ui_current_agent_version() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/shared/src/index.ts");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let expected = format!("CURRENT_AGENT_VERSION = '{}'", env!("CARGO_PKG_VERSION"));
+    assert!(
+        text.contains(&expected),
+        "{} must declare {expected}",
+        path.display()
+    );
+    assert_eq!(uptime_agent::AGENT_VERSION, env!("CARGO_PKG_VERSION"));
+}
+
 fn agent_fixtures() -> Value {
-    repo_file("apps/agent/test/fixtures/parity/agent-protocol.json")
+    repo_file("apps/agent-rs/tests/fixtures/agent-protocol.json")
 }
 
 #[test]

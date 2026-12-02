@@ -5,6 +5,7 @@ import AgentsPage from '../pages/AgentsPage';
 import { agentsApi } from '../api';
 import type { Agent } from '../api';
 import { mockAxiosResponse } from './testUtils';
+import { CURRENT_AGENT_VERSION } from '../lib/agentsView';
 
 describe('AgentsPage', () => {
     beforeEach(() => {
@@ -21,7 +22,7 @@ describe('AgentsPage', () => {
                 id: 'agent-1',
                 name: 'cloudruvm1',
                 status: 'ONLINE',
-                agentVersion: '1.0.0',
+                agentVersion: CURRENT_AGENT_VERSION,
                 heartbeatIntervalSec: 30,
                 offlineAfterSec: 90,
                 lastSeen: '2026-03-12T18:00:00.000Z',
@@ -39,7 +40,7 @@ describe('AgentsPage', () => {
                 id: 'agent-2',
                 name: 'ruvdsekb',
                 status: 'ONLINE',
-                agentVersion: '1.0.0',
+                agentVersion: CURRENT_AGENT_VERSION,
                 heartbeatIntervalSec: 30,
                 offlineAfterSec: 90,
                 lastSeen: '2026-03-12T18:02:00.000Z',

@@ -19,7 +19,8 @@ Pi-side SSH material:
 
 Pi-side aliases:
 - `uptime-main` -> `claudeops@144.31.61.49:2332`
-- `uptime-agent-ruvdsekb` -> `claudeops@170.168.1.74:2332`
+- `ruvdsekb` -> `skris@170.168.1.74:2332` (admin key, passwordless sudo; the old `uptime-agent-ruvdsekb` claudeops alias is gone)
+- `retzor-nl` is reached from pi2, see its section below
 
 VPS-side access state:
 - user: `claudeops`
@@ -219,7 +220,7 @@ Retired (revoked, not to be reconnected):
 
 Live agents should normally report:
 - `status=ONLINE`
-- `agentVersion=1.0.0`
+- `agentVersion` equal to `CURRENT_AGENT_VERSION` in `packages/shared` (the UI flags anything else as outdated)
 
 If a third unknown or stale agent appears:
 - verify whether it has assigned monitors
@@ -228,19 +229,11 @@ If a third unknown or stale agent appears:
 
 ## Agent Deployment Standard
 
-Current production and the canonical repository kit are now aligned.
-
-For new and existing agent hosts, the standard deployment assets are:
-- `deployment/agent/`
-- `scripts/install-agent.sh`
-- `scripts/update-agent.sh`
-- `scripts/uninstall-agent.sh`
-
-Current production agents use:
-- docker compose + systemd
-- `AGENT_DEPLOYMENT_MODE=local-build`
-- runtime state under `/opt/uptime-agent`
-- a local repo checkout under `/home/skris/uptime-agent` as the update source
+All live agents run the native Rust agent (since 2026-12-02):
+- `uptime-agent-rs.service` from `deployment/agent/uptime-agent-rs.service`
+- binary from the GitHub release `agent-rs-v<version>`
+- `scripts/install-agent.sh`, `scripts/update-agent.sh`, `scripts/uninstall-agent.sh`
+- details: `docs/operations/agent-deployment-kit.md`
 
 ## Control-Plane Deployment Workflow
 
@@ -266,25 +259,18 @@ Live-host note:
 
 ## Agent Update Workflow On Current Hosts
 
-For `ruvdsekb` today:
-1. back up:
-   - `/opt/uptime-agent`
-   - `/home/skris/uptime-agent`
-2. sync updated repo subset:
-   - `package.json`
-   - `package-lock.json`
-   - `apps/`
-   - `packages/`
-   - `deployment/agent`
-   - `scripts`
-3. run:
-   - `cd /home/skris/uptime-agent`
-   - `sudo bash scripts/update-agent.sh`
-4. verify:
-   - `systemctl status uptime-agent`
-   - `docker compose -f /opt/uptime-agent/docker-compose.yml --env-file /opt/uptime-agent/.env ps`
-   - `docker logs --tail=100 uptime-agent`
-5. verify control-plane heartbeat, results, and `agentVersion`
+For `ruvdsekb` and `retzor-nl`, after the release `agent-rs-v<version>` exists
+and the control-plane `client` knows the new `CURRENT_AGENT_VERSION`:
+1. put the release commit's `scripts/agent-rs-release.sh`, `scripts/update-agent.sh`,
+   `deployment/agent/uptime-agent-rs.service` and `apps/agent-rs/Cargo.toml` on the
+   host (a `git clone --depth 1` or a copy of those paths in the same layout)
+2. `sudo bash scripts/update-agent.sh` from that tree (downloads and checks the
+   release binary, keeps the old one as `/var/lib/uptime-agent-rs/previous`)
+3. verify: `systemctl status uptime-agent-rs`, `journalctl -u uptime-agent-rs -n 50`
+   (`Loaded N jobs`), one `uptime-agent-rs` process
+4. verify control-plane heartbeat, results, and `agentVersion`
+
+Rollback: `install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`.
 ## Backups
 
 ### Control plane
@@ -296,9 +282,9 @@ For split runtime:
 - `COMPOSE_FILE=docker-compose.split.yml DB_SERVICE=server`
 
 ### Agent hosts
-Before updating dockerized agents, create tar backups of:
-- `/opt/uptime-agent`
-- `/home/skris/uptime-agent` when that checkout is the local-build source tree
+Nothing stateful: `update-agent.sh` keeps the replaced binary as
+`/var/lib/uptime-agent-rs/previous`; the token lives in `/etc/uptime-agent-rs.env`
+(and in the control plane, where it can be rotated).
 
 ## Diagnostics Checklist
 

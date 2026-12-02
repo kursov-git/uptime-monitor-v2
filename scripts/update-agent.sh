@@ -1,67 +1,42 @@
 #!/usr/bin/env bash
+# Replace the uptime-agent-rs binary and restart the service. Env file and
+# unit stay as they are; the unit file is refreshed from this checkout.
+#
+#   git pull && sudo bash scripts/update-agent.sh       # version of the checkout
+#   sudo AGENT_VERSION=1.1.0 bash scripts/update-agent.sh
+#   sudo AGENT_BINARY=/path/uptime-agent-rs bash scripts/update-agent.sh
+#
+# The replaced binary is kept as /var/lib/uptime-agent-rs/previous; rollback:
+#   sudo install -m 0755 /var/lib/uptime-agent-rs/previous /usr/local/bin/uptime-agent-rs
+#   sudo systemctl restart uptime-agent-rs
 set -euo pipefail
 
-INSTALL_DIR="/opt/uptime-agent"
-ENV_FILE="${INSTALL_DIR}/.env"
-COMPOSE_FILE="${INSTALL_DIR}/docker-compose.yml"
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REGISTRY_DEFAULT_IMAGE="ghcr.io/kursov-git/uptime-agent:v2-latest"
-LOCAL_BUILD_DEFAULT_IMAGE="uptime-agent:local"
+# shellcheck source=agent-rs-release.sh
+. "$(dirname "${BASH_SOURCE[0]}")/agent-rs-release.sh"
 
-if [[ "${EUID}" -ne 0 ]]; then
-  echo "Run as root"
+require_root
+
+if [[ ! -e "${AGENT_RS_ENV_PATH}" ]]; then
+  echo "${AGENT_RS_ENV_PATH} not found; install first with scripts/install-agent.sh" >&2
   exit 1
 fi
 
-if [[ ! -f "${ENV_FILE}" || ! -f "${COMPOSE_FILE}" ]]; then
-  echo "Agent is not installed in ${INSTALL_DIR}"
-  exit 1
+version="$(agent_rs_version)"
+workdir="$(mktemp -d)"
+trap 'rm -rf "${workdir}"' EXIT
+
+echo "Updating uptime-agent-rs to ${version}"
+fetch_agent_rs_binary "${workdir}" "${version}"
+
+install -d -m 0755 /var/lib/uptime-agent-rs
+if [[ -e "${AGENT_RS_BIN_PATH}" ]]; then
+  echo "Previous: $("${AGENT_RS_BIN_PATH}" --version)"
+  install -m 0755 "${AGENT_RS_BIN_PATH}" /var/lib/uptime-agent-rs/previous
 fi
-
-DEPLOYMENT_MODE="$(grep '^AGENT_DEPLOYMENT_MODE=' "${ENV_FILE}" | cut -d= -f2- || true)"
-if [[ -z "${DEPLOYMENT_MODE}" ]]; then
-  if [[ -d "${INSTALL_DIR}/src" ]]; then
-    DEPLOYMENT_MODE="local-build"
-  else
-    DEPLOYMENT_MODE="image"
-  fi
-fi
-
-if [[ -n "${UPTIME_AGENT_IMAGE:-}" ]]; then
-  if grep -q '^UPTIME_AGENT_IMAGE=' "${ENV_FILE}"; then
-    sed -i "s|^UPTIME_AGENT_IMAGE=.*$|UPTIME_AGENT_IMAGE=${UPTIME_AGENT_IMAGE}|" "${ENV_FILE}"
-  else
-    echo "UPTIME_AGENT_IMAGE=${UPTIME_AGENT_IMAGE}" >> "${ENV_FILE}"
-  fi
-fi
-
-if ! grep -q '^UPTIME_AGENT_IMAGE=' "${ENV_FILE}"; then
-  if [[ "${DEPLOYMENT_MODE}" == "local-build" ]]; then
-    echo "UPTIME_AGENT_IMAGE=${LOCAL_BUILD_DEFAULT_IMAGE}" >> "${ENV_FILE}"
-  else
-    echo "UPTIME_AGENT_IMAGE=${REGISTRY_DEFAULT_IMAGE}" >> "${ENV_FILE}"
-  fi
-fi
-
-if [[ "${DEPLOYMENT_MODE}" == "local-build" ]]; then
-  if [[ ! -f "${REPO_ROOT}/apps/agent/Dockerfile" || ! -f "${REPO_ROOT}/package-lock.json" ]]; then
-    echo "Local-build deployment mode requires running update-agent.sh from a full repo checkout" >&2
-    exit 1
-  fi
-
-  rm -rf "${INSTALL_DIR}/src"
-  install -d -m 0755 "${INSTALL_DIR}/src"
-  cp "${REPO_ROOT}/package.json" "${INSTALL_DIR}/src/package.json"
-  cp "${REPO_ROOT}/package-lock.json" "${INSTALL_DIR}/src/package-lock.json"
-  cp -R "${REPO_ROOT}/apps" "${INSTALL_DIR}/src/apps"
-  cp -R "${REPO_ROOT}/packages" "${INSTALL_DIR}/src/packages"
-
-  docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" up -d --build --force-recreate
-  docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" ps
-  exit 0
-fi
-
-docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" pull
-docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" up -d --force-recreate
-
-docker compose -f "${COMPOSE_FILE}" --env-file "${ENV_FILE}" ps
+install -o root -g root -m 0755 "${workdir}/uptime-agent-rs" "${AGENT_RS_BIN_PATH}"
+install -o root -g root -m 0644 "${AGENT_RS_UNIT_SRC}" "${AGENT_RS_UNIT_PATH}"
+systemctl daemon-reload
+systemctl restart uptime-agent-rs
+sleep 3
+systemctl --no-pager --lines=10 status uptime-agent-rs || true
+echo "Rollback: install -m 0755 /var/lib/uptime-agent-rs/previous ${AGENT_RS_BIN_PATH} && systemctl restart uptime-agent-rs"

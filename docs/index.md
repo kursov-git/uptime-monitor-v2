@@ -28,7 +28,7 @@ Current source-of-truth documents:
 - `docs/architecture/ui-design-system.md`
 
 Source-of-truth documents that live beside the code:
-- `apps/agent-rs/README.md` — native Rust agent: parity map to the TS agent, build, tests, measurements, known differences
+- `apps/agent-rs/README.md` — the remote agent (Rust): decision, build, release, tests, measurements, known differences
 
 Use this section for:
 - runtime model

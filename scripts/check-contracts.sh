@@ -4,7 +4,6 @@ set -euo pipefail
 paths=(
   server/src
   client/src
-  apps/agent/src
   packages/checker/src
   packages/shared/src
 )

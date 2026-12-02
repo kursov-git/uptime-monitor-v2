@@ -39,3 +39,6 @@ coverage/
 
 # Deploy tools (may contain credentials)
 deploy-tools/
+
+# Agent Bus mailboxes (task handoffs; the backlog task records what closed them)
+.agent-bus/

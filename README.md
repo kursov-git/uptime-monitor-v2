@@ -63,7 +63,7 @@ Implemented and working:
 - centralized env validation
 - backup/restore scripts for SQLite compose deployments
 - post-deploy smoke-check script for split-runtime rollouts
-- CI parity across server, client, agent, and e2e
+- CI across server, client, Rust agent (incl. a differential test against the TS checker), and e2e
 
 Not yet implemented:
 - Postgres production path
@@ -75,16 +75,16 @@ Not yet implemented:
 ```text
 client/                 React + Vite UI
 server/                 Fastify + Prisma backend
-apps/agent/             Remote agent runtime
+apps/agent-rs/          Remote agent (native Rust, static binary)
 packages/checker/       Shared check engine
 packages/shared/        Shared types/constants
-deployment/agent/       Docker/systemd deployment kit for new agent hosts
+deployment/agent/       systemd unit for the Rust agent
 docs/index.md           Documentation entry point
 docs/architecture/      Long-lived implementation and system design docs
 docs/operations/        Production topology, runbooks, rollout history
 docs/product/           Lean and strategic roadmaps
 docs/historical/        Historical rollout templates and trackers
-scripts/                Backup/restore, runtime diagnostics, agent install/update helpers
+scripts/                Backup/restore, runtime diagnostics, agent install/update/uninstall
 ```
 
 ## Screenshot Review Workflow
@@ -149,9 +149,8 @@ Production recommendation:
 ### `docker-compose.yml`
 Legacy single-process compose.
 Includes:
-- one server container
+- one server container (builtin worker runs the checks)
 - one client container
-- one local agent container
 
 Good for:
 - local demos
@@ -184,7 +183,7 @@ This section is an operator inventory. The executable source of truth is:
 - server encryption key validation: `server/src/lib/crypto.ts`
 - Telegram notifier overrides: `server/src/services/telegram.ts`
 - split-compose init behavior: `docker-compose.split.yml`
-- agent runtime schema and key validation: `apps/agent/src/config.ts`
+- agent runtime schema and key validation: `apps/agent-rs/src/config.rs`
 
 ### Server
 
@@ -218,7 +217,7 @@ Other server-side runtime variables owned by narrower code/config:
 
 ### Agent
 
-Runtime variables defined and validated in `apps/agent/src/config.ts`:
+Runtime variables defined and validated in `apps/agent-rs/src/config.rs` (env file `/etc/uptime-agent-rs.env` on agent hosts):
 
 | Variable | Required | Default |
 |---|---|---|
@@ -232,7 +231,7 @@ Runtime variables defined and validated in `apps/agent/src/config.ts`:
 | `ENCRYPTION_KEY_<version>` | optional but required for encrypted monitor auth payloads | none |
 | `ENCRYPTION_KEY` | optional fallback key for custom agent runtimes | none |
 
-Agent encryption keys must be 64-character hex strings. For deployment kit installs, use `ENCRYPTION_KEY_1` with the same 64-hex value as the control-plane `ENCRYPTION_KEY`; custom runtimes may use fallback `ENCRYPTION_KEY`.
+Agent encryption keys must be 64-character hex strings. For `scripts/install-agent.sh` installs, use `ENCRYPTION_KEY_1` with the same 64-hex value as the control-plane `ENCRYPTION_KEY`; custom runtimes may use fallback `ENCRYPTION_KEY`.
 
 ## Agent Lifecycle
 
@@ -313,7 +312,7 @@ Current scope:
 npm run ci:local
 ```
 
-`npm run ci:local` is the normal local gate before pushing code. It covers the TypeScript contract scan, shared package builds, checker/server/client/agent tests, client lint, and server/client/agent builds.
+`npm run ci:local` is the normal local gate before pushing code. It covers the TypeScript contract scan, shared package builds, checker/server/client tests, client lint, and server/client builds. The Rust agent has its own gate (`cargo test` in `apps/agent-rs`, CI job `agent-rs`).
 
 Run browser e2e separately when a change touches deployed UI flows or public status behavior:
 
@@ -329,7 +328,7 @@ Use focused commands while iterating, then `npm run ci:local` before push.
 |---|---|
 | typed API/runtime/test contracts | `npm run check:contracts` |
 | checker package | `npm run test:checker` |
-| agent config/runtime | `npm run test:agent` |
+| agent (Rust) | `cd apps/agent-rs && cargo test`; vs the TS checker: `cargo test --test ts_differential -- --ignored` (needs `npm run build:shared`) |
 | server code | `npm run test:server` |
 | client UI/API wrappers | `npm run test:client && npm run lint:client` |
 | public status or deployed UI flows | add `CI=1 npm run test:e2e` when browser coverage is required |
@@ -356,9 +355,9 @@ Read `docs/operations/production-topology.md` before touching production.
 Important current facts:
 - SSH is expected on port `2332`
 - current control plane is deployed in split-runtime compose mode
-- trusted live production agents are dockerized and managed by `systemd + docker compose`; historical revoked agent records are operational context only
+- live production agents run the native Rust agent (`uptime-agent-rs.service`, no Docker); historical revoked agent records are operational context only
 - public status page is served from the same `client` container as the main UI
-- the same repository deployment kit is used for future greenfield agent hosts
+- new agent hosts use `scripts/install-agent.sh` (release binary from GitHub, `docs/operations/agent-deployment-kit.md`)
 
 ## Agent Deployment
 

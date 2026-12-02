@@ -39,6 +39,10 @@ const MAX_REDIRECTS: u32 = 21;
 /// Response bodies larger than this fail the check instead of exhausting RAM
 /// on small hosts. Parity: `MAX_RESPONSE_BYTES` in packages/checker/src/httpClient.ts.
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
+/// Error code of a response over `MAX_RESPONSE_BYTES`. Not retried: the same
+/// target would be downloaded again up to three times (axios-retry retries it;
+/// deliberate difference, README "Known differences").
+pub const RESPONSE_TOO_LARGE_CODE: &str = "ERR_RESPONSE_TOO_LARGE";
 
 const SUPPORTED_METHODS: [&str; 10] = [
     "GET", "DELETE", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "PURGE", "LINK", "UNLINK",
@@ -344,7 +348,12 @@ fn classify_tls(err: &rustls::Error, host: &str) -> HttpError {
 /// `isNetworkOrIdempotentRequestError || EAI_AGAIN || ECONNRESET`.
 /// (No response ever reaches it: `validateStatus` accepts every status.)
 pub fn should_retry(err: &HttpError, method: &str) -> bool {
-    if err.before_config || err.code.as_deref() == Some(netutil::BLOCKED_TARGET_CODE) {
+    if err.before_config
+        || matches!(
+            err.code.as_deref(),
+            Some(netutil::BLOCKED_TARGET_CODE) | Some(RESPONSE_TOO_LARGE_CODE)
+        )
+    {
         return false;
     }
     let code = err.code.as_deref();
@@ -588,7 +597,7 @@ async fn read_body_capped(
             Ok(Some(chunk)) => {
                 if buf.len() + chunk.len() > MAX_RESPONSE_BYTES {
                     return Err(HttpError::new(
-                        "ERR_BAD_RESPONSE",
+                        RESPONSE_TOO_LARGE_CODE,
                         format!("maxContentLength size of {MAX_RESPONSE_BYTES} exceeded"),
                     ));
                 }

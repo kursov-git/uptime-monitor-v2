@@ -319,7 +319,7 @@ async fn agent_binary_against_mock_control_plane() {
     // Heartbeat contract.
     assert!(st.heartbeats.len() >= 5);
     for hb in &st.heartbeats {
-        assert_eq!(hb["agentVersion"], "1.0.0");
+        assert_eq!(hb["agentVersion"], env!("CARGO_PKG_VERSION"));
         assert!(hb["queueSize"].is_u64() && hb["inFlightChecks"].is_u64());
     }
 

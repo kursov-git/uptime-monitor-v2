@@ -1,7 +1,9 @@
 import type { Agent } from '../api';
 import { getApiErrorMessage } from './apiErrors';
 
-export const CURRENT_AGENT_VERSION = '1.0.0';
+// Must equal CURRENT_AGENT_VERSION in packages/shared (CommonJS, so the client
+// bundle cannot import the value); asserted by agentsView.test.ts.
+export const CURRENT_AGENT_VERSION = '1.1.0';
 
 const GEO_CITY_LABELS: Record<string, string> = {
     "Kazan'": 'Казань',
@@ -103,51 +105,42 @@ export function getAgentApiErrorMessage(error: unknown, fallback: string): strin
     return getApiErrorMessage(error, fallback);
 }
 
+const DEFAULT_SERVER_URL = 'https://your-uptime-host.example.com';
+const AGENT_RELEASE_BASE = 'https://github.com/kursov-git/uptime-monitor-v2/releases/download';
+const AGENT_RAW_BASE = 'https://raw.githubusercontent.com/kursov-git/uptime-monitor-v2';
+const ENCRYPTION_KEY_PLACEHOLDER = '<same-64-hex-ENCRYPTION_KEY-as-control-plane>';
+
 export function buildAgentEnvSnippet(serverUrl: string, token: string): string {
-    return `MAIN_SERVER_URL=${serverUrl || 'https://your-uptime-host.example.com'}
+    return `MAIN_SERVER_URL=${serverUrl || DEFAULT_SERVER_URL}
 AGENT_TOKEN=${token}
-ENCRYPTION_KEY_1=<same-64-hex-ENCRYPTION_KEY-as-control-plane>
-AGENT_DEPLOYMENT_MODE=local-build`;
+ENCRYPTION_KEY_1=${ENCRYPTION_KEY_PLACEHOLDER}`;
 }
 
+/** Recommended path: repository checkout + scripts/install-agent.sh (native Rust agent). */
 export function buildAgentInstallScript(serverUrl: string, token: string): string {
     return `git clone https://github.com/kursov-git/uptime-monitor-v2.git
 cd uptime-monitor-v2
-sudo MAIN_SERVER_URL="${serverUrl || 'https://your-uptime-host.example.com'}" \\
+sudo MAIN_SERVER_URL="${serverUrl || DEFAULT_SERVER_URL}" \\
 AGENT_TOKEN="${token}" \\
-ENCRYPTION_KEY_1="<same-64-hex-ENCRYPTION_KEY-as-control-plane>" \\
-AGENT_DEPLOYMENT_MODE="local-build" \\
+ENCRYPTION_KEY_1="${ENCRYPTION_KEY_PLACEHOLDER}" \\
 bash scripts/install-agent.sh`;
 }
 
+/** Manual path without a checkout: release binary (x86_64) + env file + systemd unit. */
 export function buildAgentSystemdSnippet(serverUrl: string, token: string): string {
-    return `sudo install -d -m 0755 /opt/uptime-agent
-sudo tee /opt/uptime-agent/.env >/dev/null <<'EOF'
-MAIN_SERVER_URL=${serverUrl || 'https://your-uptime-host.example.com'}
+    const tag = `agent-rs-v${CURRENT_AGENT_VERSION}`;
+    return `curl -fsSLO ${AGENT_RELEASE_BASE}/${tag}/uptime-agent-rs-x86_64
+curl -fsSLO ${AGENT_RELEASE_BASE}/${tag}/uptime-agent-rs-x86_64.sha256
+sha256sum -c uptime-agent-rs-x86_64.sha256
+sudo install -m 0755 uptime-agent-rs-x86_64 /usr/local/bin/uptime-agent-rs
+sudo install -m 0600 /dev/null /etc/uptime-agent-rs.env
+sudo tee /etc/uptime-agent-rs.env >/dev/null <<'ENV'
+MAIN_SERVER_URL=${serverUrl || DEFAULT_SERVER_URL}
 AGENT_TOKEN=${token}
-ENCRYPTION_KEY_1=<same-64-hex-ENCRYPTION_KEY-as-control-plane>
-AGENT_DEPLOYMENT_MODE=local-build
-EOF
-
-sudo bash scripts/install-agent.sh`;
-}
-
-export function buildAgentDockerRun(serverUrl: string, token: string): string {
-    return `docker run -d \\
-  --name uptime-agent \\
-  --restart unless-stopped \\
-  --read-only \\
-  --tmpfs /tmp:size=64m,noexec,nosuid,nodev \\
-  --pids-limit 128 \\
-  --memory 256m \\
-  --cpus 0.50 \\
-  --cap-drop ALL \\
-  --security-opt no-new-privileges:true \\
-  -e MAIN_SERVER_URL=${serverUrl || 'https://your-uptime-host.example.com'} \\
-  -e AGENT_TOKEN=${token} \\
-  -e ENCRYPTION_KEY_1=<same-64-hex-ENCRYPTION_KEY-as-control-plane> \\
-  -e AGENT_HTTP_TIMEOUT_MS=10000 \\
-  -e AGENT_BUFFER_MAX=1000 \\
-  -e AGENT_RESULT_MAX_BATCH=500 \\
-  registry.example.com/uptime-agent:tag`;
+ENCRYPTION_KEY_1=${ENCRYPTION_KEY_PLACEHOLDER}
+ENV
+sudo curl -fsSL -o /etc/systemd/system/uptime-agent-rs.service \\
+  ${AGENT_RAW_BASE}/${tag}/deployment/agent/uptime-agent-rs.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now uptime-agent-rs`;
 }

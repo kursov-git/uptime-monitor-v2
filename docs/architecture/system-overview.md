@@ -18,10 +18,10 @@ The control plane lives in this repository and consists of:
 
 ### 2. Execution Plane
 
-The execution plane consists of remote agents. The native Rust agent
-`apps/agent-rs/` is canonical since 2026-12-02; the TypeScript agent
-`apps/agent/` runs on remaining hosts until it is retired (see
-`apps/agent-rs/README.md` for the decision and the deliberate differences).
+The execution plane consists of remote agents built from `apps/agent-rs/`
+(native Rust; the TypeScript agent was removed on 2026-12-02, see
+`apps/agent-rs/README.md` for the decision and the deliberate differences from
+the builtin worker's checker).
 Each agent pulls assigned monitor jobs from the control plane and reports results back.
 
 ## Main Components
@@ -214,7 +214,7 @@ Important relationships:
 3. Operator deploys that token to a real host manually.
 4. Agent starts and calls `GET /api/agent/jobs`.
 5. Agent opens `GET /api/agent/stream` for live updates.
-6. Agent executes assigned checks via `@uptime-monitor/checker`, including protocol-specific handling for `HTTP`, `TCP`, and `DNS`.
+6. Agent executes assigned checks with its Rust checker (`apps/agent-rs/src/checker/`), including protocol-specific handling for `HTTP`, `TCP`, and `DNS`.
 7. For HTTP body-capable methods, the agent passes through raw `requestBody` exactly as configured.
 8. For HTTPS monitors with SSL expiry enabled, the agent includes certificate expiry metadata in the result payload.
 9. Agent batches results to `POST /api/agent/results`.
@@ -406,18 +406,12 @@ Like `/health`, this endpoint is operationally useful but not intended to stay p
 - `client` rollouts are intentionally decoupled from the API container; `docker compose -f docker-compose.split.yml up -d --build client` should not recreate `server`
 
 ### Remote agent deployment
-Two patterns exist.
-
-Canonical repository kit:
-- docker compose + systemd under `/opt/uptime-agent`
-- files under `deployment/agent/`
-- scripts under `scripts/install-agent.sh`, `scripts/update-agent.sh`, `scripts/uninstall-agent.sh`
-- supports `local-build` and registry-image modes
-
-Current production reality on agent hosts:
-- docker compose + systemd in `local-build` mode
-- runtime state under `/opt/uptime-agent`
-- source checkout on host may be kept under `/home/skris/uptime-agent` for updates
+One pattern: the native Rust agent as a hardened systemd service.
+- binary `/usr/local/bin/uptime-agent-rs` from the GitHub release `agent-rs-v<version>`
+  (`.github/workflows/agent-rs-release.yml`, static x86_64) or a local build
+- env file `/etc/uptime-agent-rs.env` (`root:root 0600`), unit `deployment/agent/uptime-agent-rs.service` (`DynamicUser`)
+- scripts `scripts/install-agent.sh`, `scripts/update-agent.sh`, `scripts/uninstall-agent.sh`
+- details: `docs/operations/agent-deployment-kit.md`
 
 ## Known Architectural Constraints
 
