@@ -33,7 +33,7 @@ function createMonitor(overrides: Partial<Monitor>): Monitor {
         headers: null,
         authMethod: 'NONE',
         authUrl: null,
-        authPayload: null,
+        hasAuthPayload: false,
         authTokenRegex: null,
         sslExpiryEnabled: false,
         sslExpiryThresholdDays: 14,
@@ -126,5 +126,48 @@ describe('DashboardPage', () => {
             expect(screen.queryByText('Delete monitor?')).not.toBeInTheDocument();
         });
         expect(deleteMonitor).not.toHaveBeenCalled();
+    });
+
+    it('shows an error when a card action fails instead of failing silently', async () => {
+        const toggle = vi.fn().mockRejectedValue({ isAxiosError: true, response: { data: { error: 'Monitor not found' } } });
+        render(
+            <DashboardPage
+                monitors={[createMonitor({})]}
+                loading={false}
+                onCreateMonitor={vi.fn()}
+                onUpdateMonitor={vi.fn()}
+                onDeleteMonitor={vi.fn()}
+                onToggleMonitor={toggle}
+                onTogglePublicVisibility={vi.fn()}
+            />
+        );
+
+        fireEvent.click(screen.getByTestId('monitor-execution-toggle'));
+        expect(await screen.findByTestId('dashboard-action-error')).toHaveTextContent(/Monitor not found|Failed to pause or resume/);
+    });
+
+    it('keeps the delete dialog open with the error when delete fails, and closes it on Escape', async () => {
+        const deleteMonitor = vi.fn().mockRejectedValue(new Error('boom'));
+        render(
+            <DashboardPage
+                monitors={[createMonitor({})]}
+                loading={false}
+                onCreateMonitor={vi.fn()}
+                onUpdateMonitor={vi.fn()}
+                onDeleteMonitor={deleteMonitor}
+                onToggleMonitor={vi.fn()}
+                onTogglePublicVisibility={vi.fn()}
+            />
+        );
+
+        fireEvent.click(screen.getByTitle('Delete'));
+        const dialog = screen.getByRole('dialog', { name: 'Delete monitor?' });
+        expect(dialog).toHaveAttribute('aria-modal', 'true');
+        fireEvent.click(screen.getByText('Delete Monitor'));
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+        fireEvent.keyDown(document, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     });
 });

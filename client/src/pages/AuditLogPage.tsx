@@ -17,7 +17,12 @@ export default function AuditLogPage() {
             if (currentOffset === 0) {
                 setLogs(res.data.logs);
             } else {
-                setLogs(prev => [...prev, ...res.data.logs]);
+                // Offset paging over newest-first rows: entries added since the
+                // first page shift the window, so skip rows already shown.
+                setLogs(prev => {
+                    const shown = new Set(prev.map((log) => log.id));
+                    return [...prev, ...res.data.logs.filter((log) => !shown.has(log.id))];
+                });
             }
             setTotal(res.data.total);
         } catch (err) {

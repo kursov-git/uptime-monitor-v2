@@ -8,8 +8,9 @@ import {
     getIncidentSummary,
     getIncidentTone,
     getPublicHeadline,
-    getPublicStatusErrorMessage,
     getServiceGroupStatus,
+    getLatestAvailability,
+    getOverallAvailability,
 } from '../lib/publicStatusView';
 import type { PublicStatusBucket, PublicStatusResponse } from '../api';
 
@@ -90,12 +91,20 @@ describe('publicStatusView helpers', () => {
         expect(formatAvailabilityValue(null)).toBe('—');
     });
 
-    it('extracts API error messages without trusting arbitrary thrown values', () => {
-        expect(getPublicStatusErrorMessage({
-            response: { data: { error: 'backend says no' } },
-            message: 'axios fallback',
-        }, 'generic')).toBe('backend says no');
-        expect(getPublicStatusErrorMessage({ message: 'network failed' }, 'generic')).toBe('network failed');
-        expect(getPublicStatusErrorMessage('boom', 'generic')).toBe('generic');
+
+    it('computes overall 24h availability over all hours, weighted by checks', () => {
+        const bucket = (totalChecks: number, upChecks: number) => ({
+            timestamp: '2026-12-02T10:00:00.000Z',
+            totalChecks,
+            upChecks,
+            uptimePercent: totalChecks ? (upChecks / totalChecks) * 100 : null,
+            avgResponseTimeMs: null,
+        });
+        // 23 hours down, then one healthy hour, then the current hour with no checks yet.
+        const buckets = [...Array.from({ length: 22 }, () => bucket(60, 0)), bucket(60, 60), bucket(0, 0)];
+
+        expect(getOverallAvailability(buckets)).toBe(4.3);
+        expect(getLatestAvailability(buckets)).toBe(100);
+        expect(getOverallAvailability([bucket(0, 0)])).toBeNull();
     });
 });

@@ -8,13 +8,12 @@ import {
     buildMonitorSubmitData,
     getAssertionHelpText,
     getMonitorFormMode,
-    getMonitorFormErrorMessage,
     getTargetHelpText,
     getTargetLabel,
     getTargetPlaceholder,
-    parseAuthPayloadFields,
-    hasStoredEncryptedAuthPayload,
 } from '../lib/monitorFormModel';
+import Modal from './Modal';
+import { getApiErrorMessage } from '../lib/apiErrors';
 
 interface MonitorFormProps {
     monitor?: Monitor;
@@ -26,11 +25,11 @@ interface MonitorFormProps {
 export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: MonitorFormProps) {
     const [agents, setAgents] = useState<Agent[]>([]);
     const [formData, setFormData] = useState<MonitorFormData>(() => buildInitialMonitorFormData(monitor));
-    const initialAuthFields = parseAuthPayloadFields(monitor);
-    const hasStoredCredentials = hasStoredEncryptedAuthPayload(monitor?.authPayload);
-    const [loginUser, setLoginUser] = useState(initialAuthFields.loginUser);
-    const [loginPass, setLoginPass] = useState(initialAuthFields.loginPass);
-    const [loginExtra, setLoginExtra] = useState(initialAuthFields.loginExtra);
+    // Saved credentials are never sent to the browser; empty fields keep them.
+    const hasStoredCredentials = Boolean(monitor?.hasAuthPayload);
+    const [loginUser, setLoginUser] = useState('');
+    const [loginPass, setLoginPass] = useState('');
+    const [loginExtra, setLoginExtra] = useState('');
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const {
@@ -55,7 +54,7 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
         e.preventDefault();
         setError('');
 
-        const submitData = buildMonitorSubmitData({ formData, loginUser, loginPass, loginExtra });
+        const submitData = buildMonitorSubmitData({ formData, loginUser, loginPass, loginExtra, hasStoredCredentials });
         if (!submitData.ok) {
             setError(submitData.error);
             return;
@@ -66,7 +65,7 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
         try {
             await onSubmit(submitData.data);
         } catch (err: unknown) {
-            setError(getMonitorFormErrorMessage(err));
+            setError(getApiErrorMessage(err, 'Failed to save'));
         } finally {
             setSubmitting(false);
         }
@@ -84,12 +83,18 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
     const assertionHelpText = getAssertionHelpText(formData.bodyAssertionType);
 
     return (
-        <div className="modal-overlay" data-testid="monitor-form-overlay">
-            <div className="modal monitor-form-modal" onClick={e => e.stopPropagation()} data-testid="monitor-form-modal">
+        <Modal
+            labelledBy="monitor-form-title"
+            onClose={onCancel}
+            closeOnOverlayClick={false}
+            className="modal monitor-form-modal"
+            testId="monitor-form-modal"
+            overlayTestId="monitor-form-overlay"
+        >
                 <div className="app-modal-header">
                     <div>
                         <div className="app-modal-kicker">Monitor Configuration</div>
-                        <h2>{modalTitle}</h2>
+                        <h2 id="monitor-form-title">{modalTitle}</h2>
                         <p className="app-modal-subtitle">{modalSubtitle}</p>
                     </div>
                     {monitor && (
@@ -119,8 +124,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                             <div className="form-section-body">
                                 <div className="form-row">
                                     <div className="form-group">
-                                        <label>Name</label>
-                                        <input
+                                        <label htmlFor="monitor-form-name">Name</label>
+                                        <input id="monitor-form-name"
                                             data-testid="monitor-name-input"
                                             type="text"
                                             value={formData.name}
@@ -131,8 +136,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Service (optional)</label>
-                                        <input
+                                        <label htmlFor="monitor-form-service-optional">Service (optional)</label>
+                                        <input id="monitor-form-service-optional"
                                             type="text"
                                             value={formData.serviceName}
                                             onChange={e => update('serviceName', e.target.value)}
@@ -146,8 +151,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                 <div className="form-row">
                                     <div className="form-group">
-                                        <label>Monitor Type</label>
-                                        <select
+                                        <label htmlFor="monitor-form-monitor-type">Monitor Type</label>
+                                        <select id="monitor-form-monitor-type"
                                             value={formData.type}
                                             onChange={e => setFormData(prev => applyMonitorTypeDefaults(prev, e.target.value as MonitorFormData['type']))}
                                         >
@@ -158,8 +163,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                     </div>
 
                                     <div className="form-group">
-                                        <label>{getTargetLabel(formData.type)}</label>
-                                        <input
+                                        <label htmlFor="monitor-form-target">{getTargetLabel(formData.type)}</label>
+                                        <input id="monitor-form-target"
                                             data-testid="monitor-url-input"
                                             type="text"
                                             value={formData.url}
@@ -185,8 +190,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                             <div className="form-section-body">
                                 <div className="form-row">
                                     <div className="form-group">
-                                        <label>Executor</label>
-                                        <select
+                                        <label htmlFor="monitor-form-executor">Executor</label>
+                                        <select id="monitor-form-executor"
                                             value={formData.agentId || ''}
                                             onChange={e => update('agentId', e.target.value)}
                                         >
@@ -201,8 +206,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     {isHttpMonitor && (
                                         <div className="form-group">
-                                            <label>Method</label>
-                                            <select
+                                            <label htmlFor="monitor-form-method">Method</label>
+                                            <select id="monitor-form-method"
                                                 value={formData.method}
                                                 onChange={e => setFormData(prev => applyHttpMethod(prev, e.target.value))}
                                             >
@@ -218,8 +223,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     {isDnsMonitor && (
                                         <div className="form-group">
-                                            <label>Record Type</label>
-                                            <select
+                                            <label htmlFor="monitor-form-record-type">Record Type</label>
+                                            <select id="monitor-form-record-type"
                                                 value={formData.dnsRecordType}
                                                 onChange={e => update('dnsRecordType', e.target.value)}
                                             >
@@ -236,8 +241,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                 <div className="form-row">
                                     <div className="form-group">
-                                        <label>Interval (seconds)</label>
-                                        <input
+                                        <label htmlFor="monitor-form-interval-seconds">Interval (seconds)</label>
+                                        <input id="monitor-form-interval-seconds"
                                             type="number"
                                             min="1"
                                             max="86400"
@@ -248,8 +253,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                     </div>
 
                                     <div className="form-group">
-                                        <label>Timeout (seconds)</label>
-                                        <input
+                                        <label htmlFor="monitor-form-timeout-seconds">Timeout (seconds)</label>
+                                        <input id="monitor-form-timeout-seconds"
                                             type="number"
                                             min="1"
                                             max="300"
@@ -275,8 +280,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                         <>
                                             <div className="form-row">
                                                 <div className="form-group">
-                                                    <label>Expected Status</label>
-                                                    <input
+                                                    <label htmlFor="monitor-form-expected-status">Expected Status</label>
+                                                    <input id="monitor-form-expected-status"
                                                         type="number"
                                                         min="100"
                                                         max="599"
@@ -286,8 +291,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                 </div>
 
                                                 <div className="form-group">
-                                                    <label>Assertion Mode</label>
-                                                    <select
+                                                    <label htmlFor="monitor-form-assertion-mode">Assertion Mode</label>
+                                                    <select id="monitor-form-assertion-mode"
                                                         value={formData.bodyAssertionType}
                                                         onChange={e => setFormData(prev => applyBodyAssertionType(prev, e.target.value as MonitorFormData['bodyAssertionType']))}
                                                     >
@@ -306,8 +311,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                     <div className="form-row">
                                                         {(formData.bodyAssertionType === 'JSON_PATH_EQUALS' || formData.bodyAssertionType === 'JSON_PATH_CONTAINS') && (
                                                             <div className="form-group">
-                                                                <label>JSON Path</label>
-                                                                <input
+                                                                <label htmlFor="monitor-form-json-path">JSON Path</label>
+                                                                <input id="monitor-form-json-path"
                                                                     type="text"
                                                                     value={formData.bodyAssertionPath}
                                                                     onChange={e => update('bodyAssertionPath', e.target.value)}
@@ -317,14 +322,14 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                         )}
 
                                                         <div className="form-group">
-                                                            <label>
+                                                            <label htmlFor="monitor-form-expected-body">
                                                                 {formData.bodyAssertionType === 'REGEX' && 'Expected Regex'}
                                                                 {formData.bodyAssertionType === 'CONTAINS' && 'Expected Text'}
                                                                 {formData.bodyAssertionType === 'AUTO' && 'Expected Body'}
                                                                 {formData.bodyAssertionType === 'JSON_PATH_EQUALS' && 'Expected JSON Value'}
                                                                 {formData.bodyAssertionType === 'JSON_PATH_CONTAINS' && 'Expected JSON Fragment'}
                                                             </label>
-                                                            <input
+                                                            <input id="monitor-form-expected-body"
                                                                 type="text"
                                                                 value={formData.expectedBody}
                                                                 onChange={e => update('expectedBody', e.target.value)}
@@ -343,8 +348,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     {isDnsMonitor && (
                                         <div className="form-group">
-                                            <label>Expected Answer Contains</label>
-                                            <input
+                                            <label htmlFor="monitor-form-expected-answer-contains">Expected Answer Contains</label>
+                                            <input id="monitor-form-expected-answer-contains"
                                                 type="text"
                                                 value={formData.expectedBody}
                                                 onChange={e => update('expectedBody', e.target.value)}
@@ -369,8 +374,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                 </div>
                                 <div className="form-section-body">
                                     <div className="form-group">
-                                        <label>Custom Headers (JSON)</label>
-                                        <textarea
+                                        <label htmlFor="monitor-form-custom-headers-json">Custom Headers (JSON)</label>
+                                        <textarea id="monitor-form-custom-headers-json"
                                             value={formData.headers}
                                             onChange={e => update('headers', e.target.value)}
                                             placeholder='{"Authorization": "Bearer ..."}'
@@ -380,8 +385,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     {showRequestBody && (
                                         <div className="form-group">
-                                            <label>Request Body</label>
-                                            <textarea
+                                            <label htmlFor="monitor-form-request-body">Request Body</label>
+                                            <textarea id="monitor-form-request-body"
                                                 value={formData.requestBody}
                                                 onChange={e => update('requestBody', e.target.value)}
                                                 placeholder='{"type":"event"} or key=value'
@@ -419,8 +424,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     <div className="form-row">
                                         <div className="form-group">
-                                            <label>Warn When ≤ Days</label>
-                                            <input
+                                            <label htmlFor="monitor-form-warn-when-days">Warn When ≤ Days</label>
+                                            <input id="monitor-form-warn-when-days"
                                                 type="number"
                                                 min="1"
                                                 max="365"
@@ -445,8 +450,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                 </div>
                                 <div className="form-section-body">
                                     <div className="form-group">
-                                        <label>Authentication Settings (Multi-Step)</label>
-                                        <select
+                                        <label htmlFor="monitor-form-authentication-settings-multi-step">Authentication Settings (Multi-Step)</label>
+                                        <select id="monitor-form-authentication-settings-multi-step"
                                             value={formData.authMethod}
                                             onChange={e => update('authMethod', e.target.value)}
                                         >
@@ -459,8 +464,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
 
                                     {(formData.authMethod === 'FORM_LOGIN' || formData.authMethod === 'CSRF_FORM_LOGIN') && (
                                         <div className="form-group">
-                                            <label>Login URL</label>
-                                            <input
+                                            <label htmlFor="monitor-form-login-url">Login URL</label>
+                                            <input id="monitor-form-login-url"
                                                 type="url"
                                                 value={formData.authUrl}
                                                 onChange={e => update('authUrl', e.target.value)}
@@ -473,8 +478,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                         <>
                                             <div className="form-row">
                                                 <div className="form-group">
-                                                    <label>Login / Username <span className="required-mark">*</span></label>
-                                                    <input
+                                                    <label htmlFor="monitor-form-login-username">Login / Username <span className="required-mark">*</span></label>
+                                                    <input id="monitor-form-login-username"
                                                         type="text"
                                                         value={loginUser}
                                                         onChange={e => setLoginUser(e.target.value)}
@@ -487,8 +492,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                 </div>
 
                                                 <div className="form-group">
-                                                    <label>Password <span className="required-mark">*</span></label>
-                                                    <input
+                                                    <label htmlFor="monitor-form-password">Password <span className="required-mark">*</span></label>
+                                                    <input id="monitor-form-password"
                                                         type="password"
                                                         value={loginPass}
                                                         onChange={e => setLoginPass(e.target.value)}
@@ -504,8 +509,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                             {(formData.authMethod === 'FORM_LOGIN' || formData.authMethod === 'CSRF_FORM_LOGIN') && (
                                                 <>
                                                     <div className="form-group">
-                                                        <label>Additional JSON Payload <span>(Optional)</span></label>
-                                                        <textarea
+                                                        <label htmlFor="monitor-form-additional-json-payload-optional">Additional JSON Payload <span>(Optional)</span></label>
+                                                        <textarea id="monitor-form-additional-json-payload-optional"
                                                             value={loginExtra}
                                                             onChange={e => setLoginExtra(e.target.value)}
                                                             placeholder='{"tenantId": "123", "rememberMe": true}'
@@ -517,8 +522,8 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                                     </div>
 
                                                     <div className="form-group">
-                                                        <label>Token Extraction Regex (Optional, for Bearer Tokens)</label>
-                                                        <input
+                                                        <label htmlFor="monitor-form-token-extraction-regex-optional-for-bear">Token Extraction Regex (Optional, for Bearer Tokens)</label>
+                                                        <input id="monitor-form-token-extraction-regex-optional-for-bear"
                                                             type="text"
                                                             value={formData.authTokenRegex}
                                                             onChange={e => update('authTokenRegex', e.target.value)}
@@ -553,7 +558,6 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                         </button>
                     </div>
                 </form>
-            </div>
-        </div>
+        </Modal>
     );
 }

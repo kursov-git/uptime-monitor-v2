@@ -22,10 +22,6 @@ export const apiClient = axios.create({
     withCredentials: true,
 });
 
-export function removeToken(): void {
-    return;
-}
-
 apiClient.interceptors.response.use(
     (res) => res,
     (err) => {
@@ -34,7 +30,6 @@ apiClient.interceptors.response.use(
         const isLoginRequest = requestUrl.endsWith('/auth/login');
 
         if (err.response?.status === 401 && !skipAuthExpired && !isLoginRequest) {
-            removeToken();
             window.dispatchEvent(new Event('auth:expired'));
         }
         return Promise.reject(err);
@@ -123,19 +118,11 @@ export interface UserCreateRequest {
     role?: Role;
 }
 
-export interface UserRoleUpdateRequest {
-    role: Role;
-}
-
 export interface UserPasswordUpdateRequest {
     password: string;
 }
 
-type UserPatchPath = `/${string}/role` | `/${string}/password`;
-
-function patchUser(url: `/${string}/role`, data: UserRoleUpdateRequest): Promise<AxiosResponse<UserDirectoryEntry>>;
-function patchUser(url: `/${string}/password`, data: UserPasswordUpdateRequest): Promise<AxiosResponse<SuccessResponse>>;
-function patchUser(url: UserPatchPath, data: UserRoleUpdateRequest | UserPasswordUpdateRequest) {
+function patchUser(url: `/${string}/password`, data: UserPasswordUpdateRequest): Promise<AxiosResponse<SuccessResponse>> {
     return apiClient.patch(`/users${url}`, data);
 }
 
@@ -144,23 +131,6 @@ export const usersApi = {
     post: (url: '/', data: UserCreateRequest) => apiClient.post<UserDirectoryEntry>(`/users${url}`, data),
     patch: patchUser,
     delete: (url: `/${string}`) => apiClient.delete<SuccessResponse>(`/users${url}`),
-};
-
-export interface ApiKeySummary {
-    id: string;
-    userId: string;
-    createdAt: string;
-    revokedAt: string | null;
-}
-
-export interface GeneratedApiKey extends ApiKeySummary {
-    key: string;
-}
-
-export const apikeysApi = {
-    get: (url: '/me') => apiClient.get<ApiKeySummary | null>(`/apikeys${url}`),
-    generate: () => apiClient.post<GeneratedApiKey>('/apikeys/generate'),
-    revoke: () => apiClient.delete<SuccessResponse>('/apikeys/revoke'),
 };
 
 export interface AuditLogResponse {
@@ -227,6 +197,13 @@ export interface ZulipTestRequest {
 
 export interface NotificationHistoryResponse {
     history: NotificationHistoryEntry[];
+    /** Counts over the whole filter (all pages). */
+    summary: {
+        success: number;
+        failed: number;
+        telegram: number;
+        zulip: number;
+    };
     pagination: {
         total: number;
         page: number;

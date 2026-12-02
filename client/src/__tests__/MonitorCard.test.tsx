@@ -23,7 +23,7 @@ function createMonitor(): Monitor {
         headers: null,
         authMethod: 'NONE',
         authUrl: null,
-        authPayload: null,
+        hasAuthPayload: false,
         authTokenRegex: null,
         sslExpiryEnabled: true,
         sslExpiryThresholdDays: 14,

@@ -185,7 +185,7 @@ export const monitorSchema = z.object({
     headers: z.string().nullable(),
     authMethod: z.string(),
     authUrl: z.string().nullable(),
-    authPayload: z.string().nullable(),
+    hasAuthPayload: z.boolean(),
     authTokenRegex: z.string().nullable(),
     sslExpiryEnabled: z.boolean(),
     sslExpiryThresholdDays: z.number().int(),

@@ -5,12 +5,15 @@ import {
     buildAgentInstallScript,
     buildAgentSystemdSnippet,
     formatAgentLocation,
-    getAgentApiErrorMessage,
     getAgentAttentionFlags,
     getAgentVersionLabel,
     sortAgentsForAttention,
     summarizeAgents,
 } from '../lib/agentsView';
+import { getApiErrorMessage } from '../lib/apiErrors';
+
+const AGENT_REGISTRATION_POLL_MS = 5_000;
+const AGENT_REGISTRATION_POLL_LIMIT_MS = 15 * 60_000;
 
 export default function AgentsPage() {
     const [agents, setAgents] = useState<Agent[]>([]);
@@ -32,7 +35,7 @@ export default function AgentsPage() {
             const res = await agentsApi.get('/');
             setAgents(res.data);
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to load agents'));
+            setError(getApiErrorMessage(err, 'Failed to load agents'));
         } finally {
             setLoading(false);
         }
@@ -57,7 +60,7 @@ export default function AgentsPage() {
             setName('');
             await fetchAgents();
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to register agent'));
+            setError(getApiErrorMessage(err, 'Failed to register agent'));
         }
     };
 
@@ -75,7 +78,7 @@ export default function AgentsPage() {
             setRegistrationAgentId(id);
             await fetchAgents();
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to rotate token'));
+            setError(getApiErrorMessage(err, 'Failed to rotate token'));
         }
     };
 
@@ -86,7 +89,7 @@ export default function AgentsPage() {
             await agentsApi.post(`/${id}/revoke`);
             await fetchAgents();
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to revoke agent'));
+            setError(getApiErrorMessage(err, 'Failed to revoke agent'));
         }
     };
 
@@ -106,7 +109,7 @@ export default function AgentsPage() {
             }
             await fetchAgents();
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to delete agent'));
+            setError(getApiErrorMessage(err, 'Failed to delete agent'));
         }
     };
 
@@ -119,13 +122,33 @@ export default function AgentsPage() {
             });
             await fetchAgents();
         } catch (err: unknown) {
-            setError(getAgentApiErrorMessage(err, 'Failed to update agent'));
+            setError(getApiErrorMessage(err, 'Failed to update agent'));
         }
     };
 
     const issuedAgent = registrationAgentId
         ? agents.find((entry) => entry.id === registrationAgentId) || null
         : null;
+    const waitingForFirstHeartbeat = Boolean(registrationAgentId) && issuedAgent?.status !== 'ONLINE';
+
+    // Keep the registration checklist live until the new agent reports in.
+    useEffect(() => {
+        if (!waitingForFirstHeartbeat) return undefined;
+        const startedAt = Date.now();
+        const timer = window.setInterval(async () => {
+            if (Date.now() - startedAt > AGENT_REGISTRATION_POLL_LIMIT_MS) {
+                window.clearInterval(timer);
+                return;
+            }
+            try {
+                const res = await agentsApi.get('/');
+                setAgents(res.data);
+            } catch {
+                // the next tick retries; the page shows load errors from fetchAgents
+            }
+        }, AGENT_REGISTRATION_POLL_MS);
+        return () => window.clearInterval(timer);
+    }, [waitingForFirstHeartbeat]);
     const sortedAgents = sortAgentsForAttention(agents);
     const agentSummary = summarizeAgents(sortedAgents);
 
@@ -198,8 +221,8 @@ export default function AgentsPage() {
 
                     <form onSubmit={registerAgent} className="agents-register-form">
                         <div className="form-group">
-                            <label>Agent Name</label>
-                            <input
+                            <label htmlFor="agent-agent-name">Agent Name</label>
+                            <input id="agent-agent-name"
                                 type="text"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
@@ -209,8 +232,8 @@ export default function AgentsPage() {
                         </div>
                         <div className="form-row">
                             <div className="form-group">
-                                <label>Heartbeat sec</label>
-                                <input
+                                <label htmlFor="agent-heartbeat-sec">Heartbeat sec</label>
+                                <input id="agent-heartbeat-sec"
                                     type="number"
                                     min={5}
                                     max={600}
@@ -219,8 +242,8 @@ export default function AgentsPage() {
                                 />
                             </div>
                             <div className="form-group">
-                                <label>Offline after sec</label>
-                                <input
+                                <label htmlFor="agent-offline-after-sec">Offline after sec</label>
+                                <input id="agent-offline-after-sec"
                                     type="number"
                                     min={10}
                                     max={3600}
@@ -353,8 +376,8 @@ export default function AgentsPage() {
                                         <div className="agent-settings-title">Runtime thresholds</div>
                                         <div className="form-row">
                                             <div className="form-group">
-                                                <label>Heartbeat sec</label>
-                                                <input
+                                                <label htmlFor={`agent-${agent.id}-heartbeat-sec`}>Heartbeat sec</label>
+                                                <input id={`agent-${agent.id}-heartbeat-sec`}
                                                     type="number"
                                                     min={5}
                                                     max={600}
@@ -366,8 +389,8 @@ export default function AgentsPage() {
                                                 />
                                             </div>
                                             <div className="form-group">
-                                                <label>Offline after sec</label>
-                                                <input
+                                                <label htmlFor={`agent-${agent.id}-offline-after-sec`}>Offline after sec</label>
+                                                <input id={`agent-${agent.id}-offline-after-sec`}
                                                     type="number"
                                                     min={10}
                                                     max={3600}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { monitorsApi, notificationsApi } from '../api';
+import type { NotificationHistoryResponse } from '../api';
 import type { NotificationHistoryEntry, Monitor } from '@uptime-monitor/shared';
 
 export default function NotificationHistoryPage() {
@@ -11,6 +12,7 @@ export default function NotificationHistoryPage() {
     const [page, setPage] = useState(1);
     const [totalPages, setTotalPages] = useState(1);
     const [total, setTotal] = useState(0);
+    const [summary, setSummary] = useState<NotificationHistoryResponse['summary'] | null>(null);
     const [searchParams] = useSearchParams();
     const monitorId = searchParams.get('monitorId');
 
@@ -28,6 +30,7 @@ export default function NotificationHistoryPage() {
             setHistory(historyRes.data.history);
             setTotalPages(historyRes.data.pagination.totalPages);
             setTotal(historyRes.data.pagination.total);
+            setSummary(historyRes.data.summary ?? null);
 
             const monitorsMap: Record<string, string> = {};
             monitorsRes.data.forEach((m: Monitor) => {
@@ -45,10 +48,11 @@ export default function NotificationHistoryPage() {
         fetchData();
     }, [fetchData]);
 
-    const successCount = history.filter(entry => entry.status === 'SUCCESS').length;
-    const failureCount = history.filter(entry => entry.status === 'FAILED').length;
-    const telegramCount = history.filter(entry => entry.channel === 'TELEGRAM').length;
-    const zulipCount = history.filter(entry => entry.channel === 'ZULIP').length;
+    // Server totals over all pages; they sit next to "Total records".
+    const successCount = summary?.success ?? 0;
+    const failureCount = summary?.failed ?? 0;
+    const telegramCount = summary?.telegram ?? 0;
+    const zulipCount = summary?.zulip ?? 0;
 
     return (
         <div className="app-container page-container admin-page">

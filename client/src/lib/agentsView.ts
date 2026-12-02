@@ -1,5 +1,4 @@
 import type { Agent } from '../api';
-import { getApiErrorMessage } from './apiErrors';
 
 // Must equal CURRENT_AGENT_VERSION in packages/shared (CommonJS, so the client
 // bundle cannot import the value); asserted by agentsView.test.ts.
@@ -101,9 +100,6 @@ export function summarizeAgents(agents: Agent[]): AgentSummary {
     }, { total: 0, online: 0, outdated: 0, attention: 0 });
 }
 
-export function getAgentApiErrorMessage(error: unknown, fallback: string): string {
-    return getApiErrorMessage(error, fallback);
-}
 
 const DEFAULT_SERVER_URL = 'https://your-uptime-host.example.com';
 const AGENT_RELEASE_BASE = 'https://github.com/kursov-git/uptime-monitor-v2/releases/download';

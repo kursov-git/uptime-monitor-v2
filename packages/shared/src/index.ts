@@ -80,7 +80,8 @@ export interface Monitor {
 
     authMethod: string;
     authUrl: string | null;
-    authPayload: string | null;
+    /** Credentials are never returned; only whether some are saved. */
+    hasAuthPayload: boolean;
     authTokenRegex: string | null;
     sslExpiryEnabled?: boolean;
     sslExpiryThresholdDays?: number;

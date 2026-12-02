@@ -1,4 +1,5 @@
 import { Monitor } from '../api';
+import { getMonitorStatus } from '../lib/monitorStatus';
 
 interface MonitorCardProps {
     monitor: Monitor;
@@ -17,14 +18,7 @@ export default function MonitorCard({ monitor, isAdmin, onEdit, onDelete, onTogg
     const hasSslSnapshot = isHttpMonitor && monitor.sslExpiryEnabled && lastCheck?.sslDaysRemaining !== null && lastCheck?.sslDaysRemaining !== undefined;
     const sslWarning = hasSslSnapshot && (lastCheck!.sslDaysRemaining as number) <= sslThresholdDays;
 
-    const getStatus = () => {
-        if (!monitor.isActive) return 'paused';
-        if (monitor.flappingState?.isFlapping) return 'flapping';
-        if (!lastCheck) return 'unknown';
-        return lastCheck.isUp ? 'up' : 'down';
-    };
-
-    const status = getStatus();
+    const status = getMonitorStatus(monitor);
 
 
     const statusLabel: Record<string, string> = {
@@ -143,7 +137,7 @@ export default function MonitorCard({ monitor, isAdmin, onEdit, onDelete, onTogg
 
             <div className="monitor-card-side">
                 <div className="monitor-side-status">
-                    <span className={`status-dot ${status}`} title={statusLabel[status]} aria-label={statusLabel[status]} />
+                    <span className={`status-dot ${status}`} title={statusLabel[status]} role="img" aria-label={statusLabel[status]} />
                 </div>
                 <div className="monitor-actions monitor-control-group">
                     <button

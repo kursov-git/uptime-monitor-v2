@@ -1,5 +1,4 @@
 import type { PublicStatusBucket, PublicStatusResponse } from '@uptime-monitor/shared';
-import { getApiErrorMessage } from './apiErrors';
 
 export type PublicBucket = PublicStatusResponse['history24h'][number];
 export type PublicMonitor = PublicStatusResponse['monitors'][number];
@@ -216,6 +215,19 @@ export function buildAvailabilitySeries(buckets: PublicStatusBucket[]): Availabi
     }));
 }
 
-export function getPublicStatusErrorMessage(error: unknown, fallback: string): string {
-    return getApiErrorMessage(error, fallback);
+/** Availability over all buckets, weighted by checks; null when nothing was checked. */
+export function getOverallAvailability(buckets: PublicStatusBucket[]): number | null {
+    const total = buckets.reduce((sum, bucket) => sum + bucket.totalChecks, 0);
+    if (total === 0) return null;
+    const up = buckets.reduce((sum, bucket) => sum + bucket.upChecks, 0);
+    return Number(((up / total) * 100).toFixed(1));
 }
+
+/** Availability of the newest bucket that has checks (the current hour may have none yet). */
+export function getLatestAvailability(buckets: PublicStatusBucket[]): number | null {
+    for (let index = buckets.length - 1; index >= 0; index--) {
+        if (buckets[index].totalChecks > 0) return buckets[index].uptimePercent;
+    }
+    return null;
+}
+

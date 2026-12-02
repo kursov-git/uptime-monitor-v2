@@ -142,6 +142,39 @@ rows; the `notifier` container sends them. Flow and retry rules:
   `server` or `worker` mid-outage does not resend DOWN and does not lose the
   recovery.
 
+### Prisma migrations
+
+- `server/prisma/migrations` holds one baseline, `20261202150000_init`
+  (generated from `schema.prisma`; squashed on 2026-12-02 because the older
+  migrations never recorded columns added by hand on production). A fresh
+  database gets the full schema from `migrate deploy`.
+- Production was switched with `prisma migrate resolve --applied
+  20261202150000_init` before the new `migrate` image ran; the nine older rows
+  stay in `_prisma_migrations` and Prisma ignores them.
+- Any other existing database created from the old history needs the same
+  one-time step before deploying, or `migrate deploy` fails with P3018
+  ("table already exists"):
+
+```bash
+docker run --rm --entrypoint sh -v uptime-monitor_db-data:/data -e DATABASE_URL=file:/data/uptime.db \
+  -w /app/server uptime-monitor-migrate:latest -c 'npx prisma@5.22.0 migrate resolve --applied 20261202150000_init'
+```
+
+- New schema changes: `npx prisma migrate dev --name <change>` locally, commit
+  the migration, deploy as usual. Do not alter tables by hand or with
+  `db push` on a live database; that is how the old history drifted.
+
+### SQLite write contention
+
+Measured locally on 2026-12-02 with separate `api`, `worker`, and `notifier`
+processes on one SQLite file: when every agent result changed alert state
+(50 state changes per request, ~1 request/s, plus 5 builtin monitors flapping
+every second) writers starved each other past `busy_timeout` (P1008, expired
+interactive transactions). With a realistic share of state changes (~5%), no
+errors and p95 300 ms for `POST /api/agent/results`. Only state changes write
+(an unchanged monitor opens no transaction); a sustained flood of state
+changes is the case that needs Postgres or batching.
+
 ### Compose health snapshot
 
 ```bash

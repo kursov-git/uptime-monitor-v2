@@ -5,7 +5,6 @@ import {
     buildAgentInstallScript,
     buildAgentSystemdSnippet,
     formatAgentLocation,
-    getAgentApiErrorMessage,
     getAgentAttentionFlags,
     getAgentVersionLabel,
     sortAgentsForAttention,
@@ -100,12 +99,4 @@ describe('agentsView helpers', () => {
         expect(manual).not.toContain('docker');
     });
 
-    it('extracts agent API errors without trusting arbitrary thrown values', () => {
-        expect(getAgentApiErrorMessage({
-            response: { data: { error: 'agent exists' } },
-            message: 'fallback',
-        }, 'generic')).toBe('agent exists');
-        expect(getAgentApiErrorMessage({ message: 'network failed' }, 'generic')).toBe('network failed');
-        expect(getAgentApiErrorMessage('boom', 'generic')).toBe('generic');
-    });
 });

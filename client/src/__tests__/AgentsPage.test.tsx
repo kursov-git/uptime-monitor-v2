@@ -1,6 +1,6 @@
 /// <reference types="@testing-library/jest-dom" />
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import AgentsPage from '../pages/AgentsPage';
 import { agentsApi } from '../api';
 import type { Agent } from '../api';
@@ -95,5 +95,44 @@ describe('AgentsPage', () => {
         expect(screen.getByText(/Россия, Казань|Russia, Казань/)).toBeInTheDocument();
         const headings = screen.getAllByText(/cloudruvm1|ruvdsekb|euwest-old/).map((entry) => entry.textContent);
         expect(headings[0]).toBe('euwest-old');
+    });
+
+    it('keeps polling after registration until the new agent sends its first heartbeat', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        try {
+            const fresh: Agent = {
+                id: 'agent-new',
+                name: 'new-host',
+                status: 'OFFLINE',
+                agentVersion: null,
+                heartbeatIntervalSec: 30,
+                offlineAfterSec: 90,
+                lastSeen: '2026-12-02T12:00:00.000Z',
+                lastSeenIp: null,
+                lastSeenCountry: null,
+                lastSeenCity: null,
+                revokedAt: null,
+                createdAt: '2026-12-02T12:00:00.000Z',
+                updatedAt: '2026-12-02T12:00:00.000Z',
+            } as Agent;
+            const get = vi.spyOn(agentsApi, 'get')
+                .mockResolvedValueOnce(mockAxiosResponse([]))
+                .mockResolvedValueOnce(mockAxiosResponse([fresh]))
+                .mockResolvedValue(mockAxiosResponse([{ ...fresh, status: 'ONLINE', lastSeenIp: '203.0.113.20' }]));
+            vi.spyOn(agentsApi, 'post').mockResolvedValue(mockAxiosResponse({ token: 'tok', agent: fresh }) as never);
+
+            render(<AgentsPage />);
+            fireEvent.change(screen.getByLabelText('Agent Name'), { target: { value: 'new-host' } });
+            fireEvent.click(screen.getByRole('button', { name: 'Register Agent' }));
+            expect(await screen.findByText(/waiting for first heartbeat/)).toBeInTheDocument();
+
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(5_000);
+            });
+            await waitFor(() => expect(screen.getByText(/\(online now\)/)).toBeInTheDocument());
+            expect(get.mock.calls.length).toBeGreaterThanOrEqual(3);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

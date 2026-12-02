@@ -9,7 +9,7 @@ import { sseService } from '../services/sse';
 import { agentSseService } from '../services/agentSse';
 import { decrypt } from '../lib/crypto';
 import { serverEnv } from '../lib/env';
-import { buildMonitorData, downsampleHistoryResults } from './monitorRouteModel';
+import { buildMonitorData, downsampleHistoryResults, serializeMonitorForViewer } from './monitorRouteModel';
 
 const MAX_MONITOR_STATS_LIMIT = 100000;
 const DEFAULT_CHART_SAMPLE_POINTS = 1800;
@@ -57,7 +57,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             orderBy: { createdAt: 'desc' },
         });
 
-        const result = monitors.map(m => ({
+        const result = monitors.map(m => serializeMonitorForViewer({
             ...m,
             agentName: m.agent?.name || null,
             requestBody: m.requestBody ?? null,
@@ -65,7 +65,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             checkResults: undefined,
             alertState: undefined,
             flappingState: toFlappingStateView(m.alertState),
-        }));
+        }, request.user));
 
         return result;
     });
@@ -97,7 +97,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 return reply.status(404).send({ error: 'Monitor not found' });
             }
 
-            return {
+            return serializeMonitorForViewer({
                 ...monitor,
                 agentName: monitor.agent?.name || null,
                 requestBody: monitor.requestBody ?? null,
@@ -105,7 +105,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 checkResults: undefined,
                 alertState: undefined,
                 flappingState: toFlappingStateView(monitor.alertState),
-            };
+            }, request.user);
         }
     );
 
@@ -230,7 +230,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             agentSseService.publish('monitor.upsert', { monitorId: monitor.id, agentId: monitor.agentId });
         }
 
-        return reply.status(201).send(monitor);
+        return reply.status(201).send(serializeMonitorForViewer(monitor, request.user));
     });
 
     // PUT /api/monitors/:id — update monitor (admin only)
@@ -316,7 +316,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 agentSseService.publish('monitor.upsert', { monitorId: monitor.id, agentId: monitor.agentId });
             }
 
-            return monitor;
+            return serializeMonitorForViewer(monitor, request.user);
         }
     );
 
@@ -348,7 +348,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 }
             }
 
-            return monitor;
+            return serializeMonitorForViewer(monitor, request.user);
         }
     );
 
@@ -378,7 +378,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 request.ip
             );
 
-            return monitor;
+            return serializeMonitorForViewer(monitor, request.user);
         }
     );
 

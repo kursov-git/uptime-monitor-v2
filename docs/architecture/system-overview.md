@@ -345,6 +345,9 @@ Behavior:
 - deduplicates by `idempotencyKey`
 - stores via batched `createMany` with duplicate-safe fallback logic
 - accepts optional SSL snapshot metadata for HTTPS checks
+- runs alert processing per stored result; a failure there is logged and the
+  request still succeeds (the results are stored; the next result of that
+  monitor recomputes from `MonitorAlertState`)
 
 ### Heartbeat
 Endpoint:
@@ -355,6 +358,9 @@ Behavior:
 - sets `status=ONLINE`
 - persists `agentVersion` when provided
 - returns `heartbeatIntervalSec`
+- queues `AGENT_ONLINE` only for an agent that was `OFFLINE` and had connected
+  before (`lastSeenIp` set); a newly registered agent is created `OFFLINE`
+  and its first heartbeat sends nothing
 
 ### SSE stream
 Endpoint:
@@ -406,6 +412,14 @@ Behavior:
 - notification secrets use AES-256-GCM via `server/src/lib/crypto.ts`
 - production requires valid encryption configuration
 - monitor auth payloads are transmitted to agents in encrypted form when applicable
+- `/api/monitors` never returns `authPayload`, only `hasAuthPayload`; an
+  update that omits `authPayload` (or echoes a stored ciphertext) keeps the
+  saved credentials
+- monitor `headers` (may carry tokens) are returned as-is only to an admin
+  browser session; viewers and API keys get the header names with values
+  masked as `****`
+- the builtin worker's browser SSE event `monitor_update` carries only
+  `{ id, lastCheck }`, not the monitor row
 
 ### JWT boundary
 - browser SSE uses the same session boundary as the rest of the web UI: auth cookie or bearer session token

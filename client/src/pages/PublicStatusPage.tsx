@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { publicApi, type PublicStatusResponse } from '../api';
 import type { PublicStatusBucket, PublicStatusDrilldownFailure, PublicStatusDrilldownResponse } from '@uptime-monitor/shared';
 import {
     buildAvailabilitySeries,
+    getLatestAvailability,
+    getOverallAvailability,
     buildServiceGroups,
     formatAvailabilityValue,
     formatDateLabel,
@@ -16,7 +18,6 @@ import {
     getIncidentSummary,
     getIncidentTone,
     getPublicHeadline,
-    getPublicStatusErrorMessage,
     getServiceGroupStatus,
     getStatusLabel,
 } from '../lib/publicStatusView';
@@ -30,6 +31,7 @@ import {
     XAxis,
     YAxis,
 } from 'recharts';
+import { getApiErrorMessage } from '../lib/apiErrors';
 
 interface OverviewTooltipProps {
     active?: boolean;
@@ -118,6 +120,7 @@ export default function PublicStatusPage() {
     const [drilldownCache, setDrilldownCache] = useState<Record<string, PublicStatusDrilldownResponse>>({});
     const [drilldownLoading, setDrilldownLoading] = useState<string | null>(null);
     const [drilldownError, setDrilldownError] = useState('');
+    const latestDrilldownKey = useRef<string | null>(null);
 
     useEffect(() => {
         const fetchStatus = async () => {
@@ -127,7 +130,7 @@ export default function PublicStatusPage() {
                 const res = await publicApi.get('/status');
                 setData(res.data);
             } catch (err: unknown) {
-                setError(getPublicStatusErrorMessage(err, 'Failed to load public status'));
+                setError(getApiErrorMessage(err, 'Failed to load public status'));
             } finally {
                 setLoading(false);
             }
@@ -138,6 +141,7 @@ export default function PublicStatusPage() {
 
     const fetchDrilldown = async (monitorId: string, timestamp: string) => {
         const cacheKey = `${monitorId}:${timestamp}`;
+        latestDrilldownKey.current = cacheKey;
         if (drilldownCache[cacheKey]) {
             setSelectedDrilldown({ monitorId, timestamp });
             setDrilldownError('');
@@ -151,15 +155,21 @@ export default function PublicStatusPage() {
             const res = await publicApi.get(`/status/${monitorId}/drilldown?start=${encodeURIComponent(timestamp)}`);
             setDrilldownCache((prev) => ({ ...prev, [cacheKey]: res.data }));
         } catch (err: unknown) {
-            setDrilldownError(getPublicStatusErrorMessage(err, 'Failed to load drill-down'));
+            // A late failure of an earlier click must not cover the hour now shown.
+            if (latestDrilldownKey.current === cacheKey) {
+                setDrilldownError(getApiErrorMessage(err, 'Failed to load drill-down'));
+            }
         } finally {
-            setDrilldownLoading(null);
+            if (latestDrilldownKey.current === cacheKey) {
+                setDrilldownLoading(null);
+            }
         }
     };
 
     const summary = data?.summary ?? { up: 0, down: 0, paused: 0, unknown: 0 };
     const availabilitySeries = data ? buildAvailabilitySeries(data.history24h) : [];
-    const latestAvailability = availabilitySeries[availabilitySeries.length - 1]?.availability ?? null;
+    const overallAvailability = data ? getOverallAvailability(data.history24h) : null;
+    const latestAvailability = data ? getLatestAvailability(data.history24h) : null;
     const headline = getPublicHeadline(summary, data?.monitorCount ?? 0);
     const headlineBadge = getHeadlineBadge(headline.tone);
     const serviceGroups = data ? buildServiceGroups(data.monitors) : [];
@@ -205,14 +215,14 @@ export default function PublicStatusPage() {
                             </div>
                             <div className="public-status-summary-stat">
                                 <span>Overall 24h</span>
-                                <strong>{formatAvailabilityValue(latestAvailability)}</strong>
+                                <strong>{formatAvailabilityValue(overallAvailability)}</strong>
                             </div>
                         </div>
                     </div>
                     <div className="public-status-metric-card">
                         <div className="public-status-kicker">Current Status</div>
                         <div className="public-status-metric-label">Public summary</div>
-                        <div className="public-status-metric-big">{formatAvailabilityValue(latestAvailability)}</div>
+                        <div className="public-status-metric-big">{formatAvailabilityValue(overallAvailability)}</div>
                         <strong className="public-status-metric-title">{headline.title}</strong>
                         <span className="public-status-metric-description">{headline.description}</span>
                         <div className="public-status-metric-footer">
@@ -239,7 +249,7 @@ export default function PublicStatusPage() {
                                 <p>Hourly uptime across every published monitor, with incident coloring carried through into the service drill-downs below.</p>
                             </div>
                             <div className="public-status-overview-metric">
-                                <span>Current</span>
+                                <span>Last hour</span>
                                 <strong>{formatAvailabilityValue(latestAvailability)}</strong>
                             </div>
                         </div>

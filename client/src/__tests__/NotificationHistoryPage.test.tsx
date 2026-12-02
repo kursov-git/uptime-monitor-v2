@@ -44,6 +44,7 @@ describe('NotificationHistoryPage', () => {
                 page: 1,
                 limit: 20,
             },
+            summary: { success: 41, failed: 2, telegram: 43, zulip: 0 },
         };
 
         vi.spyOn(notificationsApi, 'get').mockResolvedValueOnce(mockAxiosResponse(historyResponse));
@@ -66,7 +67,7 @@ describe('NotificationHistoryPage', () => {
                 headers: null,
                 authMethod: 'NONE',
                 authUrl: null,
-                authPayload: null,
+                hasAuthPayload: false,
                 authTokenRegex: null,
                 sslExpiryEnabled: false,
                 sslExpiryThresholdDays: 14,
@@ -95,5 +96,8 @@ describe('NotificationHistoryPage', () => {
         expect(screen.getByText('Auth API')).toBeInTheDocument();
         expect(screen.getByText('TELEGRAM')).toBeInTheDocument();
         expect(screen.getByText('✓ SUCCESS')).toBeInTheDocument();
+        // Counts come from the server summary over all pages, not the one row shown.
+        expect(screen.getByText('41')).toBeInTheDocument();
+        expect(screen.getByText('2')).toBeInTheDocument(); // failed
     });
 });

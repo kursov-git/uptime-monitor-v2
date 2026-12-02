@@ -36,7 +36,7 @@ function monitor(overrides: Partial<Monitor> = {}): Monitor {
         headers: null,
         authMethod: 'NONE',
         authUrl: null,
-        authPayload: null,
+        hasAuthPayload: false,
         authTokenRegex: null,
         sslExpiryEnabled: true,
         sslExpiryThresholdDays: 14,
@@ -79,7 +79,18 @@ describe('buildMonitorHistorySummary', () => {
         }).monitorTypeLabel).toBe('DNS TXT');
     });
 
-    it('uses current page, totals, and latest result from paged results first', () => {
+    it('takes the current status from the monitor\'s latest check, not the viewed page', () => {
+        const view = summary({
+            monitor: monitor({ lastCheck: result({ id: 'monitor-latest', isUp: true, statusCode: 200 }) }),
+            results: [result({ id: 'old-page-row', isUp: false, statusCode: 503 })],
+            chartResults: [result({ id: 'chart-row', isUp: false })],
+            offset: 50,
+        });
+        expect(view.latestResult?.id).toBe('monitor-latest');
+        expect(view.latestStatus).toBe('up');
+    });
+
+    it('falls back to paged results when the monitor has no lastCheck', () => {
         const latest = result({ id: 'paged-latest', isUp: false, statusCode: 503 });
         const view = summary({
             results: [latest],

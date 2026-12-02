@@ -4,6 +4,9 @@ import { useAuth } from '../contexts/AuthContext';
 import { Monitor, MonitorFormData } from '../api';
 import MonitorCard from '../components/MonitorCard';
 import MonitorForm from '../components/MonitorForm';
+import Modal from '../components/Modal';
+import { getApiErrorMessage } from '../lib/apiErrors';
+import { getMonitorStatus } from '../lib/monitorStatus';
 
 interface DashboardPageProps {
     monitors: Monitor[];
@@ -29,13 +32,21 @@ export default function DashboardPage({
     const [showForm, setShowForm] = useState(false);
     const [editingMonitor, setEditingMonitor] = useState<Monitor | null>(null);
     const [deleteCandidate, setDeleteCandidate] = useState<Monitor | null>(null);
+    const [actionError, setActionError] = useState('');
+    const [deleteError, setDeleteError] = useState('');
 
-    const getMonitorStatus = (monitor: Monitor) => {
-        if (!monitor.isActive) return 'paused';
-        if (monitor.flappingState?.isFlapping) return 'flapping';
-        if (!monitor.lastCheck) return 'unknown';
-        return monitor.lastCheck.isUp ? 'up' : 'down';
+    // Card actions used to reject unhandled: the user saw nothing on failure.
+    const runAction = async (action: () => Promise<void>, fallback: string) => {
+        setActionError('');
+        try {
+            await action();
+        } catch (err) {
+            setActionError(getApiErrorMessage(err, fallback));
+        }
     };
+    const toggleMonitor = (id: string) => runAction(() => onToggleMonitor(id), 'Failed to pause or resume the monitor');
+    const togglePublic = (id: string, isPublic: boolean) =>
+        runAction(() => onTogglePublicVisibility(id, isPublic), 'Failed to change public visibility');
 
     const buildServiceDescription = (serviceMonitors: Monitor[]) => {
         const typeLabels = Array.from(new Set(serviceMonitors.map((monitor) => (
@@ -112,17 +123,29 @@ export default function DashboardPage({
     const handleDelete = async (id: string) => {
         const monitor = monitors.find((item) => item.id === id);
         if (!monitor) return;
+        setDeleteError('');
         setDeleteCandidate(monitor);
     };
 
     const confirmDelete = async () => {
         if (!deleteCandidate) return;
-        await onDeleteMonitor(deleteCandidate.id);
-        setDeleteCandidate(null);
+        setDeleteError('');
+        try {
+            await onDeleteMonitor(deleteCandidate.id);
+            setDeleteCandidate(null);
+        } catch (err) {
+            setDeleteError(getApiErrorMessage(err, 'Failed to delete monitor'));
+        }
     };
 
     return (
         <div className="dashboard-page">
+            {actionError && (
+                <div className="error-message" role="alert" data-testid="dashboard-action-error">
+                    {actionError}{' '}
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
+                </div>
+            )}
             <div className="dashboard-toolbar">
                 <div className="dashboard-toolbar-copy">
                     <h2>Monitors</h2>
@@ -215,8 +238,8 @@ export default function DashboardPage({
                                         isAdmin={isAdmin}
                                         onEdit={setEditingMonitor}
                                         onDelete={handleDelete}
-                                        onToggle={onToggleMonitor}
-                                        onTogglePublic={onTogglePublicVisibility}
+                                        onToggle={toggleMonitor}
+                                        onTogglePublic={togglePublic}
                                         onHistory={(m) => navigate(`/monitors/${m.id}/history`)}
                                     />
                                 ))}
@@ -241,17 +264,21 @@ export default function DashboardPage({
                     onSubmit={handleUpdate}
                     onCancel={() => setEditingMonitor(null)}
                     onToggle={() => {
-                        onToggleMonitor(editingMonitor.id);
+                        toggleMonitor(editingMonitor.id);
                         setEditingMonitor(null);
                     }}
                 />
             )}
 
             {deleteCandidate && (
-                <div className="modal-overlay" onClick={() => setDeleteCandidate(null)}>
-                    <div className="modal modal-compact delete-monitor-modal" onClick={(event) => event.stopPropagation()} data-testid="delete-monitor-modal">
+                <Modal
+                    labelledBy="delete-monitor-title"
+                    onClose={() => setDeleteCandidate(null)}
+                    className="modal modal-compact delete-monitor-modal"
+                    testId="delete-monitor-modal"
+                >
                         <div className="app-modal-kicker danger">Danger Zone</div>
-                        <h2>Delete monitor?</h2>
+                        <h2 id="delete-monitor-title">Delete monitor?</h2>
                         <p className="app-modal-subtitle">
                             This permanently removes the monitor and its check history. This action cannot be undone.
                         </p>
@@ -261,6 +288,8 @@ export default function DashboardPage({
                             <span>{deleteCandidate.url}</span>
                         </div>
 
+                        {deleteError && <div className="error-message" role="alert">{deleteError}</div>}
+
                         <div className="modal-actions">
                             <button className="btn btn-secondary" onClick={() => setDeleteCandidate(null)} data-testid="delete-monitor-cancel">
                                 Cancel
@@ -269,8 +298,7 @@ export default function DashboardPage({
                                 Delete Monitor
                             </button>
                         </div>
-                    </div>
-                </div>
+                </Modal>
             )}
         </div>
     );

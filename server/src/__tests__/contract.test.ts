@@ -436,7 +436,14 @@ describe('API Contract', () => {
                 limit: z.number(),
                 totalPages: z.number(),
             }),
+            summary: z.object({
+                success: z.number(),
+                failed: z.number(),
+                telegram: z.number(),
+                zulip: z.number(),
+            }),
         }).parse(JSON.parse(historyRes.body));
+        expect(historyBody.summary).toEqual({ success: 1, failed: 0, telegram: 1, zulip: 0 });
 
         const generateRes = await app.inject({
             method: 'POST',

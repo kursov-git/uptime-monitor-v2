@@ -1,11 +1,4 @@
 import type { Monitor, MonitorFormData } from '../api';
-import { getApiErrorMessage } from './apiErrors';
-
-export interface AuthPayloadFields {
-    loginUser: string;
-    loginPass: string;
-    loginExtra: string;
-}
 
 export type MonitorSubmitResult =
     | { ok: true; data: MonitorFormData }
@@ -40,53 +33,11 @@ export function buildInitialMonitorFormData(monitor?: Monitor): MonitorFormData 
         headers: monitor?.headers || '',
         authMethod: monitor?.authMethod || 'NONE',
         authUrl: monitor?.authUrl || '',
-        authPayload: monitor?.authPayload || '',
+        authPayload: '',
         authTokenRegex: monitor?.authTokenRegex || '',
         sslExpiryEnabled: monitor?.sslExpiryEnabled || false,
         sslExpiryThresholdDays: monitor?.sslExpiryThresholdDays || 14,
     };
-}
-
-/**
- * The API returns a saved auth payload encrypted (`enc:<iv>:<tag>:<data>`,
- * server/src/lib/crypto.ts) when the server has ENCRYPTION_KEY. The form cannot
- * show it; it leaves the login fields empty and keeps the saved value unless
- * the user types new credentials.
- */
-export function hasStoredEncryptedAuthPayload(authPayload: string | null | undefined): boolean {
-    return typeof authPayload === 'string' && authPayload.startsWith('enc:');
-}
-
-export function parseAuthPayloadFields(monitor?: Monitor): AuthPayloadFields {
-    if (!monitor?.authPayload || hasStoredEncryptedAuthPayload(monitor.authPayload)) {
-        return { loginUser: '', loginPass: '', loginExtra: '' };
-    }
-
-    if (monitor.authMethod === 'BASIC') {
-        const parts = monitor.authPayload.split(':');
-        return {
-            loginUser: parts[0] || '',
-            loginPass: parts.slice(1).join(':') || '',
-            loginExtra: '',
-        };
-    }
-
-    try {
-        const payload = JSON.parse(monitor.authPayload) as Record<string, unknown>;
-        const rest = { ...payload };
-        delete rest.username;
-        delete rest.email;
-        delete rest.login;
-        delete rest.password;
-
-        return {
-            loginUser: String(payload.username || payload.email || payload.login || ''),
-            loginPass: String(payload.password || ''),
-            loginExtra: Object.keys(rest).length > 0 ? JSON.stringify(rest, null, 2) : '',
-        };
-    } catch {
-        return { loginUser: '', loginPass: '', loginExtra: '' };
-    }
 }
 
 export function getTargetLabel(type: MonitorFormData['type']): string {
@@ -215,21 +166,28 @@ export function getAssertionHelpText(assertionType: MonitorFormData['bodyAsserti
     return '';
 }
 
+/**
+ * `hasStoredCredentials`: the monitor already has a saved auth payload (the API
+ * never returns it). Empty login fields then mean "keep it": authPayload is
+ * omitted and the server keeps the saved value.
+ */
 export function buildMonitorSubmitData({
     formData,
     loginUser,
     loginPass,
     loginExtra,
+    hasStoredCredentials = false,
 }: {
     formData: MonitorFormData;
     loginUser: string;
     loginPass: string;
     loginExtra: string;
+    hasStoredCredentials?: boolean;
 }): MonitorSubmitResult {
     const { isHttpMonitor, isDnsMonitor, currentHttpMethod, showRequestBody } = getMonitorFormMode(formData);
 
     let constructedPayload: string | undefined = formData.authPayload;
-    const keepStoredPayload = hasStoredEncryptedAuthPayload(formData.authPayload)
+    const keepStoredPayload = hasStoredCredentials
         && formData.authMethod !== 'NONE'
         && loginUser === '' && loginPass === '' && loginExtra.trim() === '';
     if (keepStoredPayload) {
@@ -288,6 +246,3 @@ export function buildMonitorSubmitData({
     };
 }
 
-export function getMonitorFormErrorMessage(error: unknown): string {
-    return getApiErrorMessage(error, 'Failed to save');
-}

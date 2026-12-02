@@ -237,7 +237,6 @@ exports[`API Contract > validates monitors list and stats contracts 1`] = `
 {
   "monitor": {
     "authMethod": "NONE",
-    "authPayload": null,
     "authTokenRegex": null,
     "authUrl": null,
     "bodyAssertionPath": null,
@@ -247,6 +246,7 @@ exports[`API Contract > validates monitors list and stats contracts 1`] = `
     "expectedBody": null,
     "expectedStatus": 200,
     "flappingState": null,
+    "hasAuthPayload": false,
     "headers": null,
     "id": "<uuid>",
     "intervalSeconds": 60,
@@ -278,7 +278,6 @@ exports[`API Contract > validates monitors list and stats contracts 1`] = `
   },
   "monitorDetail": {
     "authMethod": "NONE",
-    "authPayload": null,
     "authTokenRegex": null,
     "authUrl": null,
     "bodyAssertionPath": null,
@@ -288,6 +287,7 @@ exports[`API Contract > validates monitors list and stats contracts 1`] = `
     "expectedBody": null,
     "expectedStatus": 200,
     "flappingState": null,
+    "hasAuthPayload": false,
     "headers": null,
     "id": "<uuid>",
     "intervalSeconds": 60,
@@ -360,6 +360,12 @@ exports[`API Contract > validates notifications history and API key contracts 1`
       "page": 1,
       "total": 1,
       "totalPages": 1,
+    },
+    "summary": {
+      "failed": 0,
+      "success": 1,
+      "telegram": 1,
+      "zulip": 0,
     },
   },
   "key": {

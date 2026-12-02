@@ -1,6 +1,7 @@
 import type { CheckResult, Monitor } from '../api';
+import { getMonitorStatus, type MonitorStatus } from './monitorStatus';
 
-export type MonitorHistoryStatus = 'up' | 'down' | 'paused' | 'unknown' | 'flapping';
+export type MonitorHistoryStatus = MonitorStatus;
 
 export const monitorHistoryStatusLabel: Record<MonitorHistoryStatus, string> = {
     up: '● Up',
@@ -37,7 +38,7 @@ function getLatestSslResult(
     chartResults: CheckResult[],
     monitor: Monitor,
 ): CheckResult | null {
-    return [results[0], chartResults[0], monitor.lastCheck].find((result) =>
+    return [monitor.lastCheck, results[0], chartResults[0]].find((result) =>
         result && (
             result.sslDaysRemaining !== null && result.sslDaysRemaining !== undefined
             || result.sslExpiresAt
@@ -97,22 +98,6 @@ function buildSslSummary(
     };
 }
 
-function getLatestStatus(monitor: Monitor, latestResult: CheckResult | null): MonitorHistoryStatus {
-    if (!monitor.isActive) {
-        return 'paused';
-    }
-
-    if (monitor.flappingState?.isFlapping) {
-        return 'flapping';
-    }
-
-    if (!latestResult) {
-        return 'unknown';
-    }
-
-    return latestResult.isUp ? 'up' : 'down';
-}
-
 function getMonitorTypeLabel(monitor: Monitor): string {
     if (monitor.type === 'DNS') {
         return `DNS ${monitor.dnsRecordType}`;
@@ -136,7 +121,9 @@ export function buildMonitorHistorySummary(input: {
     overallAvgRes: number;
 }): MonitorHistorySummary {
     const { monitor, results, chartResults, total, pageSize, offset, overallUptime, overallAvgRes } = input;
-    const latestResult = results[0] || chartResults[0] || monitor.lastCheck || null;
+    // "Current status" is the monitor's latest check, not the first row of the
+    // page or window being viewed.
+    const latestResult = monitor.lastCheck || results[0] || chartResults[0] || null;
     const latestSslResult = getLatestSslResult(results, chartResults, monitor);
 
     return {
@@ -146,7 +133,7 @@ export function buildMonitorHistorySummary(input: {
         sslSummary: buildSslSummary(monitor, latestResult, latestSslResult),
         totalPages: Math.ceil(total / pageSize),
         currentPage: Math.floor(offset / pageSize) + 1,
-        latestStatus: getLatestStatus(monitor, latestResult),
+        latestStatus: getMonitorStatus(monitor, latestResult),
         monitorTypeLabel: getMonitorTypeLabel(monitor),
         latestCheckedAt: latestResult ? new Date(latestResult.timestamp).toLocaleString() : 'No checks yet',
     };

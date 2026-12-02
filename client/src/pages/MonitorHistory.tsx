@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useDeferredValue } from 'react';
+import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef } from 'react';
 import { monitorsApi, notificationsApi, CheckResult, Monitor } from '../api';
 import type { MonitorStatsPath } from '../api';
 import type { NotificationHistoryEntry } from '@uptime-monitor/shared';
@@ -70,6 +70,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
     const [offset, setOffset] = useState(0);
     const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
     const [loading, setLoading] = useState(true);
+    const latestRequestId = useRef(0);
     const [timeRange, setTimeRange] = useState<TimeRangeValue>(DEFAULT_TIME_RANGE);
     const [chartSelection, setChartSelection] = useState<{ startIndex: number | null; endIndex: number | null }>({
         startIndex: null,
@@ -84,6 +85,10 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
 
     const fetchHistory = useCallback(async () => {
         if (!monitorId) return;
+        // Only the newest request may write state: a slow 7-day reply must not
+        // land after (and over) a 1-hour one.
+        const requestId = ++latestRequestId.current;
+        const isStale = () => requestId !== latestRequestId.current;
         try {
             setLoading(true);
             const { from, to } = computeAbsoluteRange(timeRange);
@@ -103,6 +108,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                 monitorsApi.get(statsUrl as MonitorStatsPath),
                 monitorsApi.get(chartUrl as MonitorStatsPath),
             ]);
+            if (isStale()) return;
             setMonitor(monitorRes.data);
             setResults(statsRes.data.results);
             setTotal(statsRes.data.total);
@@ -112,6 +118,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
             if (isAdmin) {
                 try {
                     const notifRes = await notificationsApi.get(`/history?limit=5&monitorId=${monitorId}`);
+                    if (isStale()) return;
                     setRecentNotifications(notifRes.data.history);
                 } catch (notifErr) {
                     console.error('Failed to fetch notification history:', notifErr);
@@ -123,7 +130,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
         } catch (err) {
             console.error('Failed to fetch history:', err);
         } finally {
-            setLoading(false);
+            if (!isStale()) setLoading(false);
         }
     }, [isAdmin, monitorId, offset, pageSize, timeRange]);
 

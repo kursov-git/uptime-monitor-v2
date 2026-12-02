@@ -47,7 +47,7 @@ function buildMonitor(overrides: Partial<Monitor> = {}): Monitor {
         headers: null,
         authMethod: 'NONE',
         authUrl: null,
-        authPayload: null,
+        hasAuthPayload: false,
         authTokenRegex: null,
         sslExpiryEnabled: true,
         sslExpiryThresholdDays: 14,
@@ -128,6 +128,7 @@ describe('MonitorHistory', () => {
                 limit: 5,
                 totalPages: 1,
             },
+            summary: { success: 1, failed: 0, telegram: 1, zulip: 0 },
         }));
 
         render(
@@ -181,6 +182,7 @@ describe('MonitorHistory', () => {
                 limit: 5,
                 totalPages: 0,
             },
+            summary: { success: 1, failed: 0, telegram: 1, zulip: 0 },
         }));
 
         render(
@@ -242,6 +244,7 @@ describe('MonitorHistory', () => {
                 limit: 5,
                 totalPages: 0,
             },
+            summary: { success: 1, failed: 0, telegram: 1, zulip: 0 },
         }));
 
         render(

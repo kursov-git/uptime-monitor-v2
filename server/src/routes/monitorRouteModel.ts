@@ -168,3 +168,43 @@ export function downsampleHistoryResults<T extends SampleableCheckResult>(result
         .filter((entry, entryIndex, allEntries) => entryIndex === 0 || entry !== allEntries[entryIndex - 1])
         .reverse();
 }
+
+export interface MonitorViewer {
+    role: string;
+    isApiKey?: boolean;
+}
+
+const MASKED_VALUE = '****';
+
+/** Header values replaced by a mask, names kept; unparseable JSON is masked whole. */
+export function maskHeaderValues(headers: string | null): string | null {
+    if (!headers) return headers;
+    try {
+        const parsed = JSON.parse(headers) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            return JSON.stringify(Object.fromEntries(Object.keys(parsed).map((key) => [key, MASKED_VALUE])));
+        }
+    } catch {
+        // fall through
+    }
+    return MASKED_VALUE;
+}
+
+/**
+ * Monitor as returned by /api/monitors. The auth payload (credentials to the
+ * target) never leaves the server, only whether one is saved; request headers
+ * (may carry tokens) are visible only to an admin session, masked for
+ * viewers and API keys. Agents get the full job via /api/agent/jobs.
+ */
+export function serializeMonitorForViewer<T extends { authPayload: string | null; headers: string | null }>(
+    monitor: T,
+    viewer: MonitorViewer | undefined,
+): Omit<T, 'authPayload'> & { hasAuthPayload: boolean } {
+    const { authPayload, ...rest } = monitor;
+    const seesSecrets = viewer?.role === 'ADMIN' && !viewer.isApiKey;
+    return {
+        ...rest,
+        headers: seesSecrets ? rest.headers : maskHeaderValues(rest.headers),
+        hasAuthPayload: Boolean(authPayload),
+    };
+}

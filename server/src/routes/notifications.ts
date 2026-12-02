@@ -173,18 +173,29 @@ export default async function notificationRoutes(fastify: FastifyInstance) {
 
             const whereClause = monitorId ? { monitorId } : {};
 
-            const [total, history] = await Promise.all([
+            const [total, history, byStatus, byChannel] = await Promise.all([
                 prisma.notificationHistory.count({ where: whereClause }),
                 prisma.notificationHistory.findMany({
                     where: whereClause,
                     orderBy: { timestamp: 'desc' },
                     skip,
                     take: limit,
-                })
+                }),
+                prisma.notificationHistory.groupBy({ by: ['status'], where: whereClause, _count: { _all: true } }),
+                prisma.notificationHistory.groupBy({ by: ['channel'], where: whereClause, _count: { _all: true } }),
             ]);
+            const countOf = (rows: Array<{ _count: { _all: number } } & Record<string, unknown>>, key: string, value: string) =>
+                rows.find((row) => row[key] === value)?._count._all ?? 0;
 
             return {
                 history,
+                // Totals over the whole filter, not just this page.
+                summary: {
+                    success: countOf(byStatus, 'status', 'SUCCESS'),
+                    failed: countOf(byStatus, 'status', 'FAILED'),
+                    telegram: countOf(byChannel, 'channel', 'TELEGRAM'),
+                    zulip: countOf(byChannel, 'channel', 'ZULIP'),
+                },
                 pagination: {
                     total,
                     page,

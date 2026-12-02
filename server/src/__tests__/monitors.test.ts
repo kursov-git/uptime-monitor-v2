@@ -154,7 +154,39 @@ describe('Monitors API (Integration)', () => {
         });
     });
 
-    it('keeps encrypted credentials when a client echoes the stored payload back', async () => {
+    it('never returns the auth payload and masks headers for viewers', async () => {
+        const created = await app.inject({
+            method: 'POST',
+            url: '/api/monitors/',
+            headers: { Authorization: `Bearer ${adminToken}` },
+            payload: {
+                name: 'Basic Auth Target',
+                url: 'https://example.com/private',
+                headers: '{"Authorization":"Bearer target-token","X-Trace":"1"}',
+                authMethod: 'BASIC',
+                authPayload: 'admin:s3cret',
+            },
+        });
+        expect(created.statusCode).toBe(201);
+        expect(created.json()).not.toHaveProperty('authPayload');
+        expect(created.json().hasAuthPayload).toBe(true);
+        const id = created.json().id;
+
+        const asAdmin = await app.inject({ method: 'GET', url: `/api/monitors/${id}`, headers: { Authorization: `Bearer ${adminToken}` } });
+        expect(asAdmin.json()).not.toHaveProperty('authPayload');
+        expect(asAdmin.json().headers).toBe('{"Authorization":"Bearer target-token","X-Trace":"1"}');
+
+        for (const url of [`/api/monitors/${id}`, '/api/monitors']) {
+            const asViewer = await app.inject({ method: 'GET', url, headers: { Authorization: `Bearer ${viewerToken}` } });
+            const body = Array.isArray(asViewer.json()) ? asViewer.json().find((m: { id: string }) => m.id === id) : asViewer.json();
+            expect(body).not.toHaveProperty('authPayload');
+            expect(body.hasAuthPayload).toBe(true);
+            expect(body.headers).toBe('{"Authorization":"****","X-Trace":"****"}');
+            expect(JSON.stringify(asViewer.json())).not.toContain('target-token');
+        }
+    });
+
+    it('keeps saved credentials when an edit omits the auth payload or echoes a stored ciphertext', async () => {
         const previousKey = process.env.ENCRYPTION_KEY;
         process.env.ENCRYPTION_KEY = 'b'.repeat(64);
         try {
@@ -162,42 +194,27 @@ describe('Monitors API (Integration)', () => {
                 method: 'POST',
                 url: '/api/monitors/',
                 headers: { Authorization: `Bearer ${adminToken}` },
-                payload: {
-                    name: 'Basic Auth Target',
-                    url: 'https://example.com/private',
-                    authMethod: 'BASIC',
-                    authPayload: 'admin:s3cret',
-                },
+                payload: { name: 'Basic Auth Target', url: 'https://example.com/private', authMethod: 'BASIC', authPayload: 'admin:s3cret' },
             });
-            expect(created.statusCode).toBe(201);
             const id = created.json().id;
 
-            const fetched = await app.inject({
-                method: 'GET',
-                url: `/api/monitors/${id}`,
-                headers: { Authorization: `Bearer ${adminToken}` },
-            });
-            const storedCiphertext = fetched.json().authPayload as string;
-            expect(storedCiphertext.startsWith('enc:')).toBe(true);
-
-            // Edit form round-trip: everything echoed back, only the name changed.
-            const updated = await app.inject({
-                method: 'PUT',
-                url: `/api/monitors/${id}`,
-                headers: { Authorization: `Bearer ${adminToken}` },
-                payload: { name: 'Renamed', authMethod: 'BASIC', authPayload: storedCiphertext },
-            });
-            expect(updated.statusCode).toBe(200);
-
-            // Omitted payload also keeps it.
             await app.inject({
                 method: 'PUT',
                 url: `/api/monitors/${id}`,
                 headers: { Authorization: `Bearer ${adminToken}` },
-                payload: { name: 'Renamed again', authMethod: 'BASIC' },
+                payload: { name: 'Renamed', authMethod: 'BASIC' },
             });
+            let row = await prisma.monitor.findUniqueOrThrow({ where: { id } });
+            expect(decrypt(row.authPayload!)).toBe('admin:s3cret');
 
-            const row = await prisma.monitor.findUniqueOrThrow({ where: { id } });
+            // An older client that echoes the ciphertext it once received.
+            await app.inject({
+                method: 'PUT',
+                url: `/api/monitors/${id}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { name: 'Renamed again', authMethod: 'BASIC', authPayload: row.authPayload },
+            });
+            row = await prisma.monitor.findUniqueOrThrow({ where: { id } });
             expect(decrypt(row.authPayload!)).toBe('admin:s3cret');
         } finally {
             if (previousKey === undefined) delete process.env.ENCRYPTION_KEY;

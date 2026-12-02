@@ -7,8 +7,6 @@ import {
     buildMonitorSubmitData,
     getMonitorFormMode,
     getTargetHelpText,
-    getMonitorFormErrorMessage,
-    parseAuthPayloadFields,
 } from '../lib/monitorFormModel';
 import type { Monitor, MonitorFormData } from '../api';
 
@@ -33,7 +31,7 @@ function baseMonitor(overrides: Partial<Monitor> = {}): Monitor {
         headers: null,
         authMethod: 'NONE',
         authUrl: null,
-        authPayload: null,
+        hasAuthPayload: false,
         authTokenRegex: null,
         sslExpiryEnabled: false,
         sslExpiryThresholdDays: 14,
@@ -75,36 +73,20 @@ function baseForm(overrides: Partial<MonitorFormData> = {}): MonitorFormData {
 }
 
 describe('monitorFormModel helpers', () => {
-    it('builds initial form state and auth fields from existing monitors', () => {
+    it('builds initial form state; saved credentials are never prefilled', () => {
         const monitor = baseMonitor({
             expectedBody: 'ready',
             bodyAssertionType: 'AUTO',
             authMethod: 'FORM_LOGIN',
-            authPayload: JSON.stringify({
-                email: 'user@example.com',
-                password: 'secret',
-                tenantId: 'tenant-1',
-            }),
+            hasAuthPayload: true,
         });
 
         expect(buildInitialMonitorFormData(monitor)).toEqual(expect.objectContaining({
             expectedBody: 'ready',
             bodyAssertionType: 'AUTO',
-            authPayload: monitor.authPayload,
+            authMethod: 'FORM_LOGIN',
+            authPayload: '',
         }));
-        expect(parseAuthPayloadFields(monitor)).toEqual({
-            loginUser: 'user@example.com',
-            loginPass: 'secret',
-            loginExtra: JSON.stringify({ tenantId: 'tenant-1' }, null, 2),
-        });
-        expect(parseAuthPayloadFields(baseMonitor({
-            authMethod: 'BASIC',
-            authPayload: 'admin:pass:with:colons',
-        }))).toEqual({
-            loginUser: 'admin',
-            loginPass: 'pass:with:colons',
-            loginExtra: '',
-        });
     });
 
     it('applies monitor type, method, and assertion defaults without UI state', () => {
@@ -208,42 +190,23 @@ describe('monitorFormModel helpers', () => {
         }
     });
 
-    it('returns typed validation and API errors for form submission', () => {
-        expect(buildMonitorSubmitData({
-            formData: baseForm({ authMethod: 'FORM_LOGIN' }),
-            loginUser: 'admin',
-            loginPass: 'secret',
-            loginExtra: '{nope',
-        })).toEqual({
-            ok: false,
-            error: 'Additional JSON Payload must be a valid JSON object',
-        });
 
-        expect(getMonitorFormErrorMessage({
-            response: { data: { errors: [{ message: 'URL is required' }] } },
-            message: 'fallback',
-        })).toBe('URL is required');
-        expect(getMonitorFormErrorMessage({ response: { data: { error: 'Forbidden' } } })).toBe('Forbidden');
-        expect(getMonitorFormErrorMessage('boom')).toBe('Failed to save');
-    });
-
-    it('keeps saved encrypted credentials when the login fields are left empty', () => {
-        const stored = 'enc:00112233445566778899aabb:00112233445566778899aabbccddeeff:abcdef';
+    it('keeps saved credentials when the login fields are left empty', () => {
         for (const authMethod of ['BASIC', 'FORM_LOGIN']) {
-            expect(parseAuthPayloadFields(baseMonitor({ authMethod, authPayload: stored }))).toEqual({
-                loginUser: '', loginPass: '', loginExtra: '',
-            });
+            const form = baseForm({ authMethod, authUrl: 'https://auth.example.com/login', authPayload: '' });
             const untouched = buildMonitorSubmitData({
-                formData: baseForm({ authMethod, authUrl: 'https://auth.example.com/login', authPayload: stored }),
-                loginUser: '', loginPass: '', loginExtra: '',
+                formData: form, loginUser: '', loginPass: '', loginExtra: '', hasStoredCredentials: true,
             });
             expect(untouched.ok && untouched.data.authPayload).toBeUndefined();
 
             const replaced = buildMonitorSubmitData({
-                formData: baseForm({ authMethod, authUrl: 'https://auth.example.com/login', authPayload: stored }),
-                loginUser: 'admin', loginPass: 'new-secret', loginExtra: '',
+                formData: form, loginUser: 'admin', loginPass: 'new-secret', loginExtra: '', hasStoredCredentials: true,
             });
             expect(replaced.ok && replaced.data.authPayload).toContain('new-secret');
+
+            // No saved credentials: empty fields are sent as entered (server validation decides).
+            const fresh = buildMonitorSubmitData({ formData: form, loginUser: '', loginPass: '', loginExtra: '' });
+            expect(fresh.ok && fresh.data.authPayload).toBeDefined();
         }
     });
 });

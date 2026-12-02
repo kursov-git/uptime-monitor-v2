@@ -281,7 +281,7 @@ Review these carefully before touching them.
 The UI and API now distinguish between these operations.
 
 - Register agent:
-  - creates agent record
+  - creates agent record with `status=OFFLINE` (ONLINE after the first heartbeat)
   - returns one-time token
   - does not deploy anything to a host
 - Rotate token:
@@ -344,6 +344,12 @@ COMPOSE_FILE=docker-compose.split.yml ./scripts/runtime-status.sh
 COMPOSE_FILE=docker-compose.split.yml DB_SERVICE=server ./scripts/backup-db.sh
 ./scripts/restore-db.sh /data/backups/uptime-YYYYMMDDTHHMMSSZ.db
 ```
+
+Prisma migrations: the history was squashed on 2026-12-02 into
+`20261202150000_init` (the old migrations had drifted from the schema). Every
+schema change adds a new migration with `prisma migrate dev`; never change a
+column by hand or with `db push` on a live database. Details and the
+production procedure: `docs/operations/runbook.md`, "Prisma migrations".
 
 ## Known Gaps
 

@@ -8,7 +8,7 @@ export default function NotificationSettings() {
     const navigate = useNavigate();
     const [settings, setSettings] = useState<NotificationSettingsResponse | null>(null);
     const [saving, setSaving] = useState(false);
-    const [message, setMessage] = useState('');
+    const [message, setMessage] = useState<{ text: string; isError: boolean } | null>(null);
     const [testingTelegram, setTestingTelegram] = useState(false);
     const [testingZulip, setTestingZulip] = useState(false);
 
@@ -28,14 +28,15 @@ export default function NotificationSettings() {
     const handleSave = async () => {
         if (!settings) return;
         setSaving(true);
-        setMessage('');
+        setMessage(null);
 
         try {
             await notificationsApi.put('/settings', settings);
-            setMessage('Settings saved');
-            setTimeout(() => setMessage(''), 3000);
-        } catch {
-            setMessage('Failed to save settings');
+            setMessage({ text: 'Settings saved', isError: false });
+            setTimeout(() => setMessage(null), 3000);
+        } catch (err) {
+            // e.g. "retentionDays must be a whole number between 1 and 3650" for an emptied field
+            setMessage({ text: getApiErrorMessage(err, 'Failed to save settings'), isError: true });
         } finally {
             setSaving(false);
         }
@@ -49,9 +50,9 @@ export default function NotificationSettings() {
                 botToken: settings.telegramBotToken,
                 chatId: settings.telegramChatId,
             });
-            alert(res.data.success ? 'Test message sent' : 'Failed to send');
-        } catch {
-            alert('Failed to send test message');
+            alert(res.data.success ? 'Test message sent' : `Failed to send: ${res.data.error ?? 'unknown error'}`);
+        } catch (err) {
+            alert(getApiErrorMessage(err, 'Failed to send test message'));
         } finally {
             setTestingTelegram(false);
         }
@@ -149,8 +150,8 @@ export default function NotificationSettings() {
             </div>
 
             {message && (
-                <div className={message.includes('Failed') ? 'error-message' : 'admin-success-banner'}>
-                    {message}
+                <div className={message.isError ? 'error-message' : 'admin-success-banner'} role={message.isError ? 'alert' : 'status'}>
+                    {message.text}
                 </div>
             )}
 
@@ -161,8 +162,8 @@ export default function NotificationSettings() {
                         <p>Control deep links embedded into Telegram and agent offline alerts.</p>
                     </div>
                     <div className="form-group">
-                        <label>App Base URL</label>
-                        <input
+                        <label htmlFor="notif-app-base-url">App Base URL</label>
+                        <input id="notif-app-base-url"
                             type="url"
                             value={settings.appBaseUrl || ''}
                             onChange={e => update('appBaseUrl', e.target.value)}
@@ -181,8 +182,8 @@ export default function NotificationSettings() {
                     </div>
                     <div className="form-row">
                         <div className="form-group">
-                            <label>Notify after consecutive failures</label>
-                            <input
+                            <label htmlFor="notif-notify-after-consecutive-failures">Notify after consecutive failures</label>
+                            <input id="notif-notify-after-consecutive-failures"
                                 type="number"
                                 min="1"
                                 max="100"
@@ -191,8 +192,8 @@ export default function NotificationSettings() {
                             />
                         </div>
                         <div className="form-group">
-                            <label>Or after downtime seconds</label>
-                            <input
+                            <label htmlFor="notif-or-after-downtime-seconds">Or after downtime seconds</label>
+                            <input id="notif-or-after-downtime-seconds"
                                 type="number"
                                 min="10"
                                 max="86400"
@@ -202,8 +203,8 @@ export default function NotificationSettings() {
                         </div>
                     </div>
                     <div className="form-group">
-                        <label>Retention period (days)</label>
-                        <input
+                        <label htmlFor="notif-retention-period-days">Retention period (days)</label>
+                        <input id="notif-retention-period-days"
                             type="number"
                             min="1"
                             max="365"
@@ -235,8 +236,8 @@ export default function NotificationSettings() {
                     </label>
 
                     <div className="form-group">
-                        <label>Bot Token</label>
-                        <input
+                        <label htmlFor="notif-bot-token">Bot Token</label>
+                        <input id="notif-bot-token"
                             type="text"
                             value={settings.telegramBotToken || ''}
                             onChange={e => update('telegramBotToken', e.target.value)}
@@ -244,8 +245,8 @@ export default function NotificationSettings() {
                         />
                     </div>
                     <div className="form-group">
-                        <label>Chat ID</label>
-                        <input
+                        <label htmlFor="notif-chat-id">Chat ID</label>
+                        <input id="notif-chat-id"
                             type="text"
                             value={settings.telegramChatId || ''}
                             onChange={e => update('telegramChatId', e.target.value)}
@@ -282,8 +283,8 @@ export default function NotificationSettings() {
                     </label>
 
                     <div className="form-group">
-                        <label>Server URL</label>
-                        <input
+                        <label htmlFor="notif-server-url">Server URL</label>
+                        <input id="notif-server-url"
                             type="url"
                             value={settings.zulipServerUrl || ''}
                             onChange={e => update('zulipServerUrl', e.target.value)}
@@ -292,8 +293,8 @@ export default function NotificationSettings() {
                     </div>
                     <div className="form-row">
                         <div className="form-group">
-                            <label>Bot Email</label>
-                            <input
+                            <label htmlFor="notif-bot-email">Bot Email</label>
+                            <input id="notif-bot-email"
                                 type="email"
                                 value={settings.zulipBotEmail || ''}
                                 onChange={e => update('zulipBotEmail', e.target.value)}
@@ -301,8 +302,8 @@ export default function NotificationSettings() {
                             />
                         </div>
                         <div className="form-group">
-                            <label>API Key</label>
-                            <input
+                            <label htmlFor="notif-api-key">API Key</label>
+                            <input id="notif-api-key"
                                 type="password"
                                 value={settings.zulipApiKey || ''}
                                 onChange={e => update('zulipApiKey', e.target.value)}
@@ -312,8 +313,8 @@ export default function NotificationSettings() {
                     </div>
                     <div className="form-row">
                         <div className="form-group">
-                            <label>Stream</label>
-                            <input
+                            <label htmlFor="notif-stream">Stream</label>
+                            <input id="notif-stream"
                                 type="text"
                                 value={settings.zulipStream || ''}
                                 onChange={e => update('zulipStream', e.target.value)}
@@ -321,8 +322,8 @@ export default function NotificationSettings() {
                             />
                         </div>
                         <div className="form-group">
-                            <label>Topic</label>
-                            <input
+                            <label htmlFor="notif-topic">Topic</label>
+                            <input id="notif-topic"
                                 type="text"
                                 value={settings.zulipTopic || ''}
                                 onChange={e => update('zulipTopic', e.target.value)}

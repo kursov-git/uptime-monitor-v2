@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { usersApi, type UserDirectoryEntry } from '../api';
 import { getApiErrorMessage } from '../lib/apiErrors';
+import Modal from '../components/Modal';
 
 export default function UsersPage() {
     const [users, setUsers] = useState<UserDirectoryEntry[]>([]);
@@ -174,12 +175,11 @@ export default function UsersPage() {
             </div>
 
             {showCreateForm && (
-                <div className="modal-overlay">
-                    <div className="modal monitor-form-modal" onClick={e => e.stopPropagation()}>
+                <Modal labelledBy="create-user-title" onClose={() => setShowCreateForm(false)} closeOnOverlayClick={false} className="modal monitor-form-modal">
                         <div className="app-modal-header">
                             <div>
                                 <div className="app-modal-kicker">Access Control</div>
-                                <h2>Create User</h2>
+                                <h2 id="create-user-title">Create User</h2>
                                 <p className="app-modal-subtitle">Create a new operator account with either full admin access or read-only viewer access.</p>
                             </div>
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowCreateForm(false)}>
@@ -195,8 +195,8 @@ export default function UsersPage() {
                                         <p>Use a stable username that maps clearly to an operator.</p>
                                     </div>
                                     <div className="form-group">
-                                        <label>Username</label>
-                                        <input
+                                        <label htmlFor="user-username">Username</label>
+                                        <input id="user-username"
                                             type="text"
                                             value={newUsername}
                                             onChange={e => setNewUsername(e.target.value)}
@@ -206,8 +206,8 @@ export default function UsersPage() {
                                         />
                                     </div>
                                     <div className="form-group">
-                                        <label>Password</label>
-                                        <input
+                                        <label htmlFor="user-password">Password</label>
+                                        <input id="user-password"
                                             type="password"
                                             value={newPassword}
                                             onChange={e => setNewPassword(e.target.value)}
@@ -224,8 +224,8 @@ export default function UsersPage() {
                                         <p>Viewer accounts can read dashboards and history but cannot mutate operators or configuration.</p>
                                     </div>
                                     <div className="form-group">
-                                        <label>Role</label>
-                                        <select value={newRole} onChange={e => setNewRole(e.target.value as 'ADMIN' | 'VIEWER')}>
+                                        <label htmlFor="user-role">Role</label>
+                                        <select id="user-role" value={newRole} onChange={e => setNewRole(e.target.value as 'ADMIN' | 'VIEWER')}>
                                             <option value="VIEWER">Viewer</option>
                                             <option value="ADMIN">Admin</option>
                                         </select>
@@ -240,17 +240,15 @@ export default function UsersPage() {
                                 <button type="submit" className="btn btn-primary">Create User</button>
                             </div>
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
 
             {passwordModal && (
-                <div className="modal-overlay">
-                    <div className="modal monitor-form-modal modal-compact" onClick={e => e.stopPropagation()}>
+                <Modal labelledBy="change-password-title" onClose={() => setPasswordModal(null)} closeOnOverlayClick={false} className="modal monitor-form-modal modal-compact">
                         <div className="app-modal-header">
                             <div>
                                 <div className="app-modal-kicker">Credential Rotation</div>
-                                <h2>Change Password</h2>
+                                <h2 id="change-password-title">Change Password</h2>
                                 <p className="app-modal-subtitle">Issue a new password for {passwordModal.username}. Existing browser sessions will be revoked.</p>
                             </div>
                             <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPasswordModal(null)}>
@@ -260,8 +258,8 @@ export default function UsersPage() {
                         <form onSubmit={handleChangePassword}>
                             <div className="form-section-card">
                                 <div className="form-group">
-                                    <label>New Password</label>
-                                    <input
+                                    <label htmlFor="user-new-password">New Password</label>
+                                    <input id="user-new-password"
                                         type="password"
                                         value={changePassword}
                                         onChange={e => setChangePassword(e.target.value)}
@@ -280,8 +278,7 @@ export default function UsersPage() {
                                 <button type="submit" className="btn btn-primary">Change Password</button>
                             </div>
                         </form>
-                    </div>
-                </div>
+                </Modal>
             )}
         </div>
     );

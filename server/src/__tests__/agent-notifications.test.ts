@@ -6,6 +6,7 @@ import prisma from '../lib/prisma';
 import { hashAgentToken } from '../services/agentAuth';
 import { AgentOfflineMonitorService } from '../services/agentOfflineMonitor';
 import { DELIVERY_MAX_ATTEMPTS, NotificationDeliveryService } from '../services/notifications';
+import { FlappingService } from '../services/flapping';
 import { createAdminToken, resetAuthTestState } from './authTestUtils';
 
 vi.mock('axios');
@@ -153,6 +154,7 @@ describe('Agent notification flows', () => {
                 tokenHash: hashAgentToken(rawToken),
                 status: 'OFFLINE',
                 lastSeen: previousLastSeen,
+                lastSeenIp: '203.0.113.5',
             },
         });
 
@@ -205,6 +207,7 @@ describe('Agent notification flows', () => {
                 tokenHash: hashAgentToken(rawToken),
                 status: 'ONLINE',
                 lastSeen: previousLastSeen,
+                lastSeenIp: '203.0.113.6',
                 offlineAfterSec: 90,
             },
         });
@@ -451,5 +454,64 @@ describe('Agent notification flows', () => {
         }
         const contents = mockedAxios.post.mock.calls.map((call) => new URLSearchParams(call[1] as string).get('content'));
         expect(contents.sort()).toEqual(['**down**', 'offline']); // HTML rendered to Zulip markdown
+    });
+
+    it('registers a new agent as OFFLINE: no offline alert before install, no "online again" on first heartbeat', async () => {
+        const adminToken = await createAdminToken(app, 'agent-admin');
+        const created = await app.inject({
+            method: 'POST',
+            url: '/api/agents',
+            headers: { Authorization: `Bearer ${adminToken}` },
+            payload: { name: 'fresh-host' },
+        });
+        expect(created.statusCode).toBe(201);
+        expect(created.json().agent.status).toBe('OFFLINE');
+
+        // Long after registration, still not installed: the offline monitor stays quiet.
+        await new AgentOfflineMonitorService().tick(new Date(Date.now() + 60 * 60_000));
+        const token = created.json().token as string;
+        const heartbeat = await app.inject({
+            method: 'POST',
+            url: '/api/agent/heartbeat',
+            headers: { Authorization: `Bearer ${token}` },
+            payload: { agentVersion: '1.1.0' },
+        });
+        expect(heartbeat.statusCode).toBe(200);
+
+        await deliver();
+        expect(mockedAxios.post).not.toHaveBeenCalled();
+        const agent = await prisma.agent.findUniqueOrThrow({ where: { id: created.json().agent.id } });
+        expect(agent.status).toBe('ONLINE');
+    });
+
+    it('acknowledges stored results even when alert processing fails for one of them', async () => {
+        const agent = await prisma.agent.create({ data: { name: 'flaky-db', tokenHash: hashAgentToken('flaky-db-token') } });
+        const [m1, m2] = await Promise.all([
+            prisma.monitor.create({ data: { name: 'A', url: 'https://a.example.com', agentId: agent.id } }),
+            prisma.monitor.create({ data: { name: 'B', url: 'https://b.example.com', agentId: agent.id } }),
+        ]);
+        const original = FlappingService.prototype.handleCheckResult;
+        const spy = vi.spyOn(FlappingService.prototype, 'handleCheckResult').mockImplementation(function (this: FlappingService, monitor, ...rest) {
+            if (monitor.id === m1.id) return Promise.reject(new Error('database is locked'));
+            return original.call(this, monitor, ...rest);
+        });
+        try {
+            const response = await app.inject({
+                method: 'POST',
+                url: '/api/agent/results',
+                headers: { Authorization: 'Bearer flaky-db-token' },
+                payload: {
+                    results: [
+                        { idempotencyKey: 'flaky-db-1', monitorId: m1.id, isUp: false, responseTimeMs: 5, error: 'down' },
+                        { idempotencyKey: 'flaky-db-2', monitorId: m2.id, isUp: false, responseTimeMs: 5, error: 'down' },
+                    ],
+                },
+            });
+            expect(response.statusCode).toBe(200);
+            expect(response.json().acceptedCount).toBe(2);
+            expect(await prisma.monitorAlertState.findUnique({ where: { monitorId: m2.id } })).not.toBeNull();
+        } finally {
+            spy.mockRestore();
+        }
     });
 });

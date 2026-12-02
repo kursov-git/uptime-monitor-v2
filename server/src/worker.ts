@@ -199,7 +199,7 @@ export class CheckWorker {
 
         // Store result
         try {
-            await this.prisma.checkResult.create({
+            const created = await this.prisma.checkResult.create({
                 data: {
                     monitorId: monitor.id,
                     isUp: result.isUp,
@@ -230,14 +230,9 @@ export class CheckWorker {
                 ssl: result.ssl,
             });
 
-            // Broadcast the latest state to any connected clients
-            // To ensure the UI accurately reflects any potential state changes (like DOWN)
-            const updatedMonitor = await this.prisma.monitor.findUnique({
-                where: { id: monitor.id }
-            });
-            if (updatedMonitor) {
-                sseService.broadcast('monitor_update', updatedMonitor);
-            }
+            // Status only: the monitor row carries credentials and headers, and
+            // every logged-in browser (any role) receives this event.
+            sseService.broadcast('monitor_update', { id: monitor.id, lastCheck: created });
 
             this.lastCheckCompletedAt = new Date().toISOString();
             this.lastCheckMonitorId = monitor.id;

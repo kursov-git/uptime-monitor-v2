@@ -1697,6 +1697,29 @@ body {
   padding: 24px;
 }
 
+.session-expired-overlay {
+  background: rgba(0, 0, 0, 0.5);
+  z-index: 9999;
+}
+
+.session-expired-card {
+  max-width: 400px;
+  text-align: center;
+  color: #111827;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .modal {
   background: rgba(255, 255, 255, 0.96);
   border: 1px solid rgba(226, 232, 240, 0.92);

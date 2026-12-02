@@ -57,7 +57,7 @@ export default function LoginPage() {
 
                     <form onSubmit={handleSubmit}>
                         <div className="form-group">
-                            <label>Username</label>
+                            <label htmlFor="username">Username</label>
                             <input
                                 id="username"
                                 data-testid="login-username"
@@ -71,7 +71,7 @@ export default function LoginPage() {
                         </div>
 
                         <div className="form-group">
-                            <label>Password</label>
+                            <label htmlFor="password">Password</label>
                             <input
                                 id="password"
                                 data-testid="login-password"

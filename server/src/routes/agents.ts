@@ -68,6 +68,10 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 tokenHash,
                 heartbeatIntervalSec: parse.data.heartbeatIntervalSec ?? 30,
                 offlineAfterSec: parse.data.offlineAfterSec ?? 90,
+                // Not ONLINE until its first heartbeat: the schema default
+                // (ONLINE) made a never-installed agent look connected and then
+                // raised an AGENT_OFFLINE alert 90 s after registration.
+                status: 'OFFLINE',
             },
             select: {
                 id: true,

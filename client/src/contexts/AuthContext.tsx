@@ -1,11 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { authApi, removeToken } from '../api';
-
-interface AuthUser {
-    id: string;
-    username: string;
-    role: 'ADMIN' | 'VIEWER';
-}
+import { authApi, type AuthUser } from '../api';
+import Modal from '../components/Modal';
 
 interface AuthContextType {
     user: AuthUser | null;
@@ -30,7 +25,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             const res = await authApi.get('/me', { skipAuthExpired: true });
             setUser(res.data);
         } catch {
-            removeToken();
             setUser(null);
         } finally {
             setIsLoading(false);
@@ -43,7 +37,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const handleAuthExpired = () => {
             setSessionExpired(true);
             setUser(null);
-            // Token is already removed by the interceptor
         };
 
         window.addEventListener('auth:expired', handleAuthExpired);
@@ -58,7 +51,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const logout = () => {
         authApi.logout().catch(() => { });
-        removeToken();
         setUser(null);
     };
 
@@ -80,19 +72,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }}
         >
             {sessionExpired && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                    backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 9999,
-                    display: 'flex', alignItems: 'center', justifyContent: 'center'
-                }}>
-                    <div className="card" style={{ maxWidth: 400, textAlign: 'center', color: '#111827' }}>
-                        <h2 style={{ marginBottom: 16 }}>Session Expired</h2>
-                        <p style={{ marginBottom: 24, color: '#4b5563' }}>Your session has expired. Please log in again to continue.</p>
-                        <button className="btn btn-primary" onClick={clearSessionExpired} style={{ width: '100%' }}>
-                            Go to Login
-                        </button>
-                    </div>
-                </div>
+                <Modal labelledBy="session-expired-title" overlayClassName="modal-overlay session-expired-overlay" className="card session-expired-card">
+                    <h2 id="session-expired-title" style={{ marginBottom: 16 }}>Session Expired</h2>
+                    <p style={{ marginBottom: 24, color: '#4b5563' }}>Your session has expired. Please log in again to continue.</p>
+                    <button className="btn btn-primary" onClick={clearSessionExpired} style={{ width: '100%' }}>
+                        Go to Login
+                    </button>
+                </Modal>
             )}
             {children}
         </AuthContext.Provider>

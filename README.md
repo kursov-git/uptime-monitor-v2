@@ -106,7 +106,7 @@ npm install
 
 ```bash
 cd server
-npx prisma migrate dev
+npx prisma migrate deploy   # one baseline migration since 2026-12-02
 node prisma/seed.js
 npm run dev
 ```

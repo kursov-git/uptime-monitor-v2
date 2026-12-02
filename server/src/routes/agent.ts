@@ -12,6 +12,9 @@ import { enqueueNotification } from '../services/notifications';
 import { resolveAgentGeo } from '../services/geoip';
 import { buildAgentOnlineMessage } from '../services/notificationMessages';
 import { MONITOR_ALERT_SELECT, MONITOR_CHECK_SELECT } from '../lib/monitorSelect';
+import { logger } from '../lib/logger';
+
+const agentRouteLogger = logger.child({ component: 'agent-routes' });
 import { buildAcceptedAgentResults, buildAgentJobsResponse, buildFlappingCheckContext } from './agentRouteModel';
 
 const resultItemSchema = z.object({
@@ -182,12 +185,20 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                     continue;
                 }
 
-                await flappingService.handleCheckResult(
-                    monitor,
-                    result.isUp,
-                    result.error,
-                    buildFlappingCheckContext(result, agent.name)
-                );
+                // Results are already stored: a 500 here would make the agent
+                // resend a batch that is then skipped as duplicates. Log and go
+                // on; the next result of this monitor recomputes from the
+                // stored state, so a missed transition is delayed, not lost.
+                try {
+                    await flappingService.handleCheckResult(
+                        monitor,
+                        result.isUp,
+                        result.error,
+                        buildFlappingCheckContext(result, agent.name)
+                    );
+                } catch (err) {
+                    agentRouteLogger.error({ err, monitorId: monitor.id, agentId: agent.id }, 'Alert processing failed for a stored result');
+                }
             }
         }
 
@@ -221,6 +232,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
             select: {
                 lastSeen: true,
                 status: true,
+                lastSeenIp: true,
             },
         });
 
@@ -229,6 +241,9 @@ export default async function agentRoutes(fastify: FastifyInstance) {
         }
 
         const cameOnline = agent.status !== 'ONLINE';
+        // First heartbeat of a newly registered agent: there was no OFFLINE
+        // alert, so no "ONLINE again" either (lastSeenIp is set by every heartbeat).
+        const notifyOnline = cameOnline && currentAgent.lastSeenIp !== null;
         const updated = await prisma.$transaction(async (tx) => {
             const row = await tx.agent.update({
                 where: { id: agent.id },
@@ -244,7 +259,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                     heartbeatIntervalSec: true,
                 },
             });
-            if (cameOnline) {
+            if (notifyOnline) {
                 await enqueueAgentOnlineNotification(tx, agent, currentAgent.lastSeen, recoveredAt);
             }
             return row;
