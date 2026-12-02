@@ -110,8 +110,8 @@ Use them only for historical context, not for current operational decisions.
 │       ├── active/
 │       └── completed/                  # includes completed design-system rollout record
 ├── apps/
-│   ├── agent/                          # remote agent runtime (TypeScript, canonical)
-│   └── agent-rs/                       # native Rust port of agent + checker (canary on retzor-nl)
+│   ├── agent/                          # remote agent runtime (TypeScript, retiring after PI-32)
+│   └── agent-rs/                       # native Rust agent, canonical since 2026-12-02 (canary on retzor-nl)
 ├── client/                             # React + Vite UI
 ├── server/                             # Fastify + Prisma backend
 ├── packages/
@@ -164,10 +164,11 @@ Agent responsibilities:
 - execute configured raw request bodies for assigned `POST`/`PUT`/`PATCH`-style synthetic checks
 - execute `TCP` and `DNS` monitor jobs with the same shared checker contract used by the builtin worker
 
-`apps/agent-rs/` is a native Rust port of the same runtime and checker (one
-static binary, ~3 MB RSS, no Node.js/Docker). It is tested for parity but not
-deployed; the TypeScript agent stays canonical. Parity map, known differences
-and measurements: `apps/agent-rs/README.md`.
+`apps/agent-rs/` is the native Rust agent (one static binary, ~3 MB RSS, no
+Node.js/Docker). Owner decision 2026-12-02: the remote agent moves fully to
+Rust; `apps/agent-rs` is canonical, the TypeScript agent is retired once
+`ruvdsekb` is switched (PI-32). Known differences, decision and measurements:
+`apps/agent-rs/README.md`.
 
 ## Production Topology
 
@@ -224,7 +225,8 @@ For visual review and screenshot-based feedback:
 - Validate env changes against `server/src/lib/env.ts`, `apps/agent/src/config.ts` and `apps/agent-rs/src/config.rs`.
 - Keep API contracts aligned with `packages/shared` when appropriate.
 - Keep agent and server behavior aligned when touching heartbeat, jobs, results, or SSE.
-- Change `apps/agent` / `packages/checker` and `apps/agent-rs` together, with the shared parity fixtures (`*/test/fixtures/parity/`); `cargo test` and `npm run test:agent` / `npm run test:checker` assert the same files.
+- Agent runtime behaviour changes go to `apps/agent-rs`; `apps/agent` (TS) only gets fixes needed until it is retired.
+- Check semantics shared by the builtin worker (`packages/checker`) and `apps/agent-rs` change in both, with the shared parity fixtures (`*/test/fixtures/parity/`); `cargo test` and `npm run test:checker` assert the same files. Deliberate agent-only differences are listed in `apps/agent-rs/README.md`.
 - Keep docs current when touching runtime roles, routes, scripts, migrations, or deployment behavior.
 - Use `fastify.inject()` in server tests.
 - Preserve SQLite compatibility unless a deliberate migration plan is part of the task.

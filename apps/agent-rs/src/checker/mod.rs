@@ -9,7 +9,7 @@ pub mod ssl;
 pub mod tcp;
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub use guards::{HostLookup, SystemLookup};
 pub use ssl::SslSnapshot;
@@ -115,12 +115,22 @@ impl Checker {
     pub async fn perform_check(&self, input: &CheckInput) -> CheckResult {
         let start = Instant::now();
         let monitor_type = normalize_monitor_type(input.monitor_type.as_deref());
-        let outcome = self.perform_inner(input, monitor_type, start).await;
+        // Failed-and-retried HTTP attempts and the delays between them are not
+        // part of the reported response time (deliberate difference from the
+        // TS agent, see README "Known differences").
+        let mut retry_overhead = Duration::ZERO;
+        let outcome = self
+            .perform_inner(input, monitor_type, start, &mut retry_overhead)
+            .await;
+        let overhead_ms = retry_overhead.as_millis() as u64;
         match outcome {
-            Ok(result) => result,
+            Ok(mut result) => {
+                result.response_time_ms = result.response_time_ms.saturating_sub(overhead_ms);
+                result
+            }
             Err(message) => CheckResult {
                 is_up: false,
-                response_time_ms: start.elapsed().as_millis() as u64,
+                response_time_ms: (start.elapsed().as_millis() as u64).saturating_sub(overhead_ms),
                 status_code: None,
                 error: Some(message),
                 ssl: None,
@@ -133,6 +143,7 @@ impl Checker {
         input: &CheckInput,
         monitor_type: MonitorType,
         start: Instant,
+        retry_overhead: &mut Duration,
     ) -> Result<CheckResult, String> {
         let auth_target = if monitor_type == MonitorType::Http {
             input.auth_url.as_deref()
@@ -155,7 +166,7 @@ impl Checker {
                 } else {
                     &self.http
                 };
-                http::perform_http_check(client, input, start).await
+                http::perform_http_check(client, input, start, retry_overhead).await
             }
         }
     }

@@ -340,6 +340,26 @@ async fn http_retries_idempotent_request_after_reset() {
         "{:?}",
         started.elapsed()
     );
+    // Deliberate difference from TS: the two reset attempts and the 1 s + 2 s
+    // retry delays are not part of the reported response time.
+    assert!(r.response_time_ms < 1000, "{}", r.response_time_ms);
+}
+
+// A check that fails after retries also reports only the last attempt.
+#[tokio::test]
+async fn http_failed_check_response_time_excludes_retries() {
+    let srv = serve(|_| Reply::Reset).await;
+    let mut i = input(&srv.url("/down"));
+    i.timeout_seconds = 10.0;
+    let started = Instant::now();
+    let r = checker().perform_check(&i).await;
+    assert!(!r.is_up, "{r:?}");
+    assert!(
+        started.elapsed() >= Duration::from_millis(6000),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(r.response_time_ms < 1000, "{}", r.response_time_ms);
 }
 
 // axios-retry with shouldResetTimeout=false: each retry gets

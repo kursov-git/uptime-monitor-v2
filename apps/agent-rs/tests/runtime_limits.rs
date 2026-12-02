@@ -124,6 +124,60 @@ async fn concurrency_cap_and_buffer_overflow() {
     assert!(posts.load(Ordering::SeqCst) >= 3);
 }
 
+// Fixed-rate scheduling (deliberate difference from TS, which re-arms after the
+// check): with intervalSeconds 1 and checks taking ~0.8 s, checks start ~1 s
+// apart, not ~1.8 s.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checks_start_at_a_fixed_rate_regardless_of_check_duration() {
+    let starts = Arc::new(std::sync::Mutex::new(Vec::<std::time::Instant>::new()));
+    let s = starts.clone();
+    let target = serve(move |_| {
+        s.lock().unwrap().push(std::time::Instant::now());
+        Reply::Delay(Duration::from_millis(800), Box::new(reply(200, "ok")))
+    })
+    .await;
+    let mut slow_job = job("33333333-3333-4333-8333-333333333333", &target.url("/slow"));
+    slow_job["intervalSeconds"] = json!(1);
+    let jobs = json!({"heartbeatIntervalSec": 60, "jobs": [slow_job]});
+    let control = serve(move |req| match req.path.as_str() {
+        "/api/agent/jobs" => reply(200, &jobs.to_string()),
+        "/api/agent/stream" => Reply::Sse {
+            script: vec![],
+            hang: true,
+        },
+        "/api/agent/results" => reply(
+            200,
+            "{\"acceptedCount\":1,\"duplicateCount\":0,\"failed\":[]}",
+        ),
+        _ => reply(200, "{}"),
+    })
+    .await;
+
+    let (code, _out, err) = run_agent(
+        &[
+            ("MAIN_SERVER_URL", format!("http://{}", control.addr)),
+            ("AGENT_TOKEN", TOKEN.into()),
+            ("ALLOW_PRIVATE_MONITOR_TARGETS", "true".into()),
+        ],
+        6,
+    )
+    .await;
+    assert_eq!(code, Some(0), "{err}");
+    let starts = starts.lock().unwrap().clone();
+    assert!(
+        starts.len() >= 4,
+        "only {} checks in 6 s: {err}",
+        starts.len()
+    );
+    for pair in starts.windows(2) {
+        let gap = pair[1].duration_since(pair[0]);
+        assert!(
+            gap >= Duration::from_millis(850) && gap <= Duration::from_millis(1300),
+            "gap {gap:?} between check starts"
+        );
+    }
+}
+
 #[tokio::test]
 async fn failed_bootstrap_and_bad_config_exit_with_1() {
     let control = serve(|_| reply(401, "{\"error\":\"Invalid agent token\"}")).await;

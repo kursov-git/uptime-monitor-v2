@@ -358,10 +358,15 @@ pub fn should_retry(err: &HttpError, method: &str) -> bool {
 }
 
 /// One axios call: retries around a redirect-following attempt.
+///
+/// `retry_overhead` accumulates the time spent in attempts that were retried
+/// plus the delays before the retries, so the caller can report the response
+/// time of the check without them (the TS agent reports total wall time).
 pub async fn axios_call(
     client: &reqwest::Client,
     jar: &mut CookieStore,
     request: &AxiosRequest,
+    retry_overhead: &mut Duration,
 ) -> Result<AxiosResponse, HttpError> {
     let method = request.method.to_uppercase();
     let mut timeout_ms = request.timeout_ms;
@@ -395,6 +400,7 @@ pub async fn axios_call(
             }
             timeout_ms = Some(remaining as u64);
         }
+        *retry_overhead += started.elapsed() + Duration::from_millis(delay);
         tokio::time::sleep(Duration::from_millis(delay)).await;
     }
 }
@@ -671,6 +677,7 @@ async fn perform_login(
     auth_url: &str,
     payload: &str,
     headers: &mut Vec<(String, String)>,
+    retry_overhead: &mut Duration,
 ) -> Result<(), String> {
     let parsed = parse_payload(payload);
     let timeout_ms = input.timeout_ms();
@@ -688,6 +695,7 @@ async fn perform_login(
                 follow_redirects: true,
                 allow_private_targets: input.allow_private_targets,
             },
+            retry_overhead,
         )
         .await
         .map_err(|e| e.message)?;
@@ -737,6 +745,7 @@ async fn perform_login(
                 follow_redirects: false,
                 allow_private_targets: input.allow_private_targets,
             },
+            retry_overhead,
         )
         .await
         .map_err(|e| e.message)?
@@ -759,6 +768,7 @@ async fn perform_login(
                 follow_redirects: false,
                 allow_private_targets: input.allow_private_targets,
             },
+            retry_overhead,
         )
         .await
         .map_err(|e| e.message)?
@@ -781,10 +791,13 @@ async fn perform_login(
     }
 }
 
+/// `retry_overhead` is filled by the axios calls of this check; the caller
+/// subtracts it from the response time (also on failure).
 pub async fn perform_http_check(
     client: &reqwest::Client,
     input: &CheckInput,
     start: Instant,
+    retry_overhead: &mut Duration,
 ) -> Result<CheckResult, String> {
     let mut headers = parse_user_headers(input.headers.as_deref());
     let mut jar = CookieStore::default();
@@ -798,7 +811,16 @@ pub async fn perform_http_check(
         if let (Some(auth_url), Some(payload)) =
             (input.auth_url.as_deref().filter(|u| !u.is_empty()), payload)
         {
-            perform_login(client, &mut jar, input, auth_url, payload, &mut headers).await?;
+            perform_login(
+                client,
+                &mut jar,
+                input,
+                auth_url,
+                payload,
+                &mut headers,
+                retry_overhead,
+            )
+            .await?;
         }
     }
 
@@ -821,6 +843,7 @@ pub async fn perform_http_check(
             follow_redirects: true,
             allow_private_targets: input.allow_private_targets,
         },
+        retry_overhead,
     )
     .await
     .map_err(|e| e.message)?;

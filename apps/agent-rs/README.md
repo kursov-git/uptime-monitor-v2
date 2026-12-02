@@ -4,11 +4,17 @@ A single static binary that speaks the same `/api/agent/*` protocol as the
 TypeScript agent (`apps/agent` + `packages/checker`) and runs the same checks,
 without Node.js or Docker. Target: small VPS and Raspberry Pi hosts.
 
-Status (2026-12-01): built and tested on pi2 (aarch64) against a mock and a
+Status (2026-12-02): built and tested on pi2 (aarch64) against a mock and a
 real local control plane; running as a canary agent on `retzor-nl` (x86_64, CI
-artifact) since 2026-12-01, soak in progress. Production agent hosts still run
-the TypeScript agent, which stays the canonical implementation; this crate
-follows it.
+artifact) since 2026-12-01, soak in progress.
+
+Decision (owner, 2026-12-02): the remote agent moves fully to Rust. This crate
+is the canonical remote agent. The TypeScript agent (`apps/agent`) stays only
+until `ruvdsekb` is switched (backlog PI-32) and is then retired. The TS checker
+(`packages/checker`) stays, because the control plane's builtin worker uses it.
+Agent behaviour is no longer bound to TS parity: deliberate differences are
+listed below, and the differential test against the TS checker remains a
+regression guard for the check semantics both still share.
 
 ## Layout and parity map
 
@@ -123,6 +129,15 @@ change the wire contract.
 12. **DNS** uses hickory-resolver with the `/etc/resolv.conf` name servers, no
     hosts file, no search domains, no cache — as c-ares `dns.resolve*`; timeouts
     and retry counts are hickory defaults (5 s × 2), not c-ares'.
+13. **Response time excludes retries** (since 2026-12-02). `responseTimeMs`
+    leaves out HTTP attempts that were retried and the 1/2/3 s delays before
+    the retries, for both up and down results; TS (agent and builtin worker)
+    reports the whole wall time, so one reset could add seconds to the chart.
+14. **Fixed-rate scheduling** (since 2026-12-02). Checks start every
+    `intervalSeconds` measured from the planned start; a check that overruns
+    skips the missed slots instead of running them in a burst. TS re-arms the
+    timer after the check (and the result POST), so its period is
+    `intervalSeconds` + check duration.
 
 TS behaviours kept on purpose (parity, not endorsement):
 - an SSE stream that ends cleanly reconnects immediately, without backoff;

@@ -3,6 +3,8 @@
 
 mod support;
 
+use std::time::Duration;
+
 use cookie_store::CookieStore;
 use support::*;
 use uptime_agent::checker::http::{axios_call, build_client, AxiosRequest};
@@ -33,6 +35,7 @@ async fn redirect_to_private_ip_literal_is_refused_without_retry() {
         &client,
         &mut CookieStore::default(),
         &get(entry.url("/"), false),
+        &mut Duration::default(),
     )
     .await
     .unwrap_err();
@@ -56,9 +59,14 @@ async fn name_resolving_to_private_address_is_refused_at_connect() {
     let client = build_client(&[], false);
     let url = format!("http://localhost:{}/secret", internal.addr.port());
 
-    let err = axios_call(&client, &mut CookieStore::default(), &get(url, false))
-        .await
-        .unwrap_err();
+    let err = axios_call(
+        &client,
+        &mut CookieStore::default(),
+        &get(url, false),
+        &mut Duration::default(),
+    )
+    .await
+    .unwrap_err();
 
     assert_eq!(err.code.as_deref(), Some(BLOCKED_TARGET_CODE));
     assert!(
@@ -84,6 +92,7 @@ async fn private_redirect_is_followed_when_allowed() {
         &client,
         &mut CookieStore::default(),
         &get(entry.url("/"), true),
+        &mut Duration::default(),
     )
     .await
     .unwrap();

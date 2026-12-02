@@ -18,7 +18,10 @@ The control plane lives in this repository and consists of:
 
 ### 2. Execution Plane
 
-The execution plane consists of remote agents built from `apps/agent/`.
+The execution plane consists of remote agents. The native Rust agent
+`apps/agent-rs/` is canonical since 2026-12-02; the TypeScript agent
+`apps/agent/` runs on remaining hosts until it is retired (see
+`apps/agent-rs/README.md` for the decision and the deliberate differences).
 Each agent pulls assigned monitor jobs from the control plane and reports results back.
 
 ## Main Components

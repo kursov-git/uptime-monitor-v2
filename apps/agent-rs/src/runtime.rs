@@ -1,9 +1,13 @@
-//! Agent runtime. Parity: `AgentRuntime` in `apps/agent/src/index.ts`.
+//! Agent runtime. Protocol parity: `AgentRuntime` in `apps/agent/src/index.ts`.
 //!
-//! Scheduling model (same as TS): one timer per monitor; when it fires the
-//! check runs detached and, once finished, re-arms the timer, so the effective
-//! period is `intervalSeconds` + check duration. A job resync re-arms every
-//! timer but never cancels a check that is already running.
+//! Scheduling model: one timer per monitor, fixed rate. When the timer fires
+//! the check runs detached; once it finishes, the next run is armed at the
+//! first slot `planned start + k * intervalSeconds` still in the future, so the
+//! period stays `intervalSeconds` however long a check takes, and slots missed
+//! by a long check are skipped rather than run in a burst. (The TS agent
+//! re-arms after the check, so its period is `intervalSeconds` + check
+//! duration.) A job load or resync arms a full interval from now and never
+//! cancels a check that is already running.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -67,6 +71,22 @@ fn timer_delay_ms(seconds: f64) -> u64 {
     } else {
         1
     }
+}
+
+/// Fixed-rate schedule: the first slot after `previous` (a planned start)
+/// that is still later than `now`. Slots missed by a long check are skipped.
+fn next_slot(
+    previous: tokio::time::Instant,
+    interval: Duration,
+    now: tokio::time::Instant,
+) -> tokio::time::Instant {
+    let next = previous + interval;
+    if next > now {
+        return next;
+    }
+    let behind = now.duration_since(next).as_nanos();
+    let skipped = behind / interval.as_nanos().max(1) + 1;
+    next + Duration::from_nanos((interval.as_nanos() * skipped).min(u64::MAX as u128) as u64)
 }
 
 fn number_field(value: &Value, key: &str) -> Option<f64> {
@@ -252,7 +272,14 @@ impl AgentRuntime {
         log_info!("Loaded {count} jobs");
     }
 
+    /// Arms a full interval from now (job load or resync).
     fn schedule(&self, monitor_id: &str) {
+        self.schedule_after(monitor_id, None);
+    }
+
+    /// `previous` is the planned start of the run that just finished; the next
+    /// run goes to the following fixed-rate slot (see `next_slot`).
+    fn schedule_after(&self, monitor_id: &str, previous: Option<tokio::time::Instant>) {
         let mut st = self.lock();
         let Some(job) = st.jobs.get(monitor_id) else {
             return;
@@ -260,14 +287,20 @@ impl AgentRuntime {
         if st.stopped {
             return;
         }
-        let delay = timer_delay_ms(job.interval_seconds.unwrap_or(f64::NAN));
+        let interval =
+            Duration::from_millis(timer_delay_ms(job.interval_seconds.unwrap_or(f64::NAN)));
+        let now = tokio::time::Instant::now();
+        let due = match previous {
+            Some(previous) => next_slot(previous, interval, now),
+            None => now + interval,
+        };
         if let Some(existing) = st.timers.remove(monitor_id) {
             existing.abort();
         }
         let me = self.clone();
         let id = monitor_id.to_string();
         let timer = tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(delay)).await;
+            tokio::time::sleep_until(due).await;
             // Detached: a later reschedule aborts the timer, never the check.
             tokio::spawn(async move {
                 me.run_check(&id).await;
@@ -276,7 +309,7 @@ impl AgentRuntime {
                     st.jobs.contains_key(&id) && !st.stopped
                 };
                 if still_scheduled {
-                    me.schedule(&id);
+                    me.schedule_after(&id, Some(due));
                 }
             });
         });
@@ -533,4 +566,27 @@ pub struct RuntimeSnapshot {
     pub in_flight_checks: usize,
     pub heartbeat_interval_sec: f64,
     pub last_event_id: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn next_slot_keeps_fixed_rate_and_skips_missed_slots() {
+        let t0 = tokio::time::Instant::now();
+        let second = Duration::from_secs(1);
+        // Check finished early: next slot is one interval after the planned start.
+        assert_eq!(
+            next_slot(t0, second, t0 + Duration::from_millis(600)),
+            t0 + second
+        );
+        // Finished exactly on the next slot: that slot is taken as missed.
+        assert_eq!(next_slot(t0, second, t0 + second), t0 + 2 * second);
+        // Overran 2.5 intervals: slots 1 and 2 are skipped, next is slot 3.
+        assert_eq!(
+            next_slot(t0, second, t0 + Duration::from_millis(2500)),
+            t0 + 3 * second
+        );
+    }
 }
