@@ -4,6 +4,28 @@ This file records meaningful operational changes in running environments.
 It is intended for future operators and AI agents that need a compact history of what changed in production and on the managed hosts.
 It is chronological history, not the current topology source; use `docs/operations/production-topology.md` for current host roles and trusted agent inventory.
 
+## 2026-12-02
+
+### `retzor-nl`: canary moved to the SSRF-guarded build
+
+Host:
+- `retzor-nl`
+
+Why:
+- `main@92bf3a7` guards redirect hops and connect-time resolution against
+  SSRF; the canary should soak the build that `ruvdsekb` will get
+
+Changes:
+- first soak (`main@5836432`) stopped after 9 h 41 min: `NRestarts=0`, memory
+  peak 2.4-2.6 MB, RSS 3.8 -> 4.2 MB, no errors or SSE drops in the journal
+- installed the CI artifact from run `46739107376` (sha256
+  `e5f20e99868d4e25b76879d09904414558f8459df4e8e2740739813b2d6ee5f7`),
+  restarted 06:52 CET: `Loaded 2 jobs`, one process, RSS 3.9 MB; soak restarts
+- previous binary kept at `/var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-1.0.0-cd84ee9a`
+
+Rollback:
+- `install -m 0755 /var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-1.0.0-cd84ee9a /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+
 ## 2026-12-01
 
 ### `retzor-nl`: native Rust agent canary started
