@@ -262,6 +262,22 @@ docker compose -f docker-compose.split.yml restart retention
 docker compose -f docker-compose.split.yml restart agent-offline-monitor
 ```
 
+### Restarting `server` alone (recreate, compose change)
+
+`up -d server` re-runs the one-shot `migrate` (dependency). Prisma's schema
+engine fails at once with `database is locked` when other roles are writing,
+and then `server` does not start (API down). Safe order:
+
+```bash
+docker compose -f docker-compose.split.yml stop worker retention agent-offline-monitor notifier
+docker compose -f docker-compose.split.yml up -d server            # migrate runs alone, then server
+docker compose -f docker-compose.split.yml up -d --no-deps worker retention agent-offline-monitor notifier
+```
+
+`--no-deps` matters: a plain `up -d` of the background roles re-runs `migrate`
+again while `server` is writing. A plain `restart server` (no recreate) does
+not run `migrate`.
+
 ### Restart notifier only
 
 ```bash

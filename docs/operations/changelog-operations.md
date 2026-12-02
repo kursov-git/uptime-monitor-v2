@@ -6,6 +6,51 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Telegram notifications enabled; `api.telegram.org` pinned; 57 s API outage
+
+Host:
+- `uptime-main`
+
+Findings (read-only, ~19:00 UTC):
+- stored bot token belongs to `@uptime_monitor_my_bot` (Bot API `getMe`);
+  stored chat is the channel "Exchange" (`getChat` ok); the token was stored
+  unencrypted although `ENCRYPTION_KEY` is set; `appBaseUrl` was
+  `http://144.31.61.49`
+- `api.telegram.org` -> `149.154.166.110`: TCP 443 times out from the host
+  (blocked); no IPv6 on the host; `149.154.167.220` serves the Bot API with a
+  valid certificate. A "Send test" from the UI at 19:06:35 failed with
+  "Telegram connect timeout" (row in `NotificationHistory`)
+
+Changes (owner go-ahead):
+- `main@8c839b0`: `extra_hosts` `api.telegram.org:${TELEGRAM_API_IP:-149.154.167.220}`
+  for `server` and `notifier`; compose backup
+  `/root/backups/docker-compose.split.yml.pre-telegram-pin-20261202`; DB backup
+  `/data/backups/uptime-20261202T191348Z.db`
+- `server` and `notifier` recreated without build (19:14-19:15)
+- `NotificationSettings`: bot token encrypted (round trip verified),
+  `appBaseUrl=https://ping-agent.ru`, `telegramEnabled=true` (Zulip unchanged, off)
+- verified 19:17 UTC: settings-test path `sendToChannel` -> success; an outbox
+  row delivered by `notifier` on the first attempt (`SENT`); two `SUCCESS`
+  rows in `NotificationHistory`; all five roles present and fresh, no
+  error-level logs
+
+Incident (API down 19:14:11-19:15:08, 57 s; worker 19:15:05-19:16:22):
+- `up -d server notifier` re-ran `migrate` (dependency of `server`), which
+  failed with `database is locked` while `worker`, `retention`, and
+  `agent-offline-monitor` were writing; Prisma's schema engine does not wait
+  for the SQLite lock
+- recovered by stopping those three roles, `up -d server notifier`, then
+  starting them with `--no-deps` (a plain `up -d` re-ran `migrate`, which then
+  lost the lock to `server`/`notifier` and left them stopped)
+- same mechanism most likely failed the 14:52 `migrate resolve` (its output was
+  not captured); runbook "Restarting `server` alone" now describes the safe order
+
+Rollback:
+- pin: restore `/root/backups/docker-compose.split.yml.pre-telegram-pin-20261202`
+  (stop writers first, see runbook), or set `TELEGRAM_API_IP` to another address
+- settings: `telegramEnabled=false` in the UI; full restore
+  `scripts/restore-db.sh /data/backups/uptime-20261202T191348Z.db`
+
 ### Control plane on `main@b53ba26`: squashed migrations, no credentials in the monitor API; 65 s API outage
 
 Host:
