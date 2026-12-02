@@ -20,10 +20,11 @@ fi
 
 if [ "$DB_INIT_ON_START" = "true" ]; then
   echo "Running database migrations for SERVER_ROLE=$ROLE..."
-  gosu node npx prisma@5.22.0 migrate deploy
+  # Retries while other roles hold the SQLite write lock (schema engine does not wait).
+  gosu node /usr/local/bin/retry-on-sqlite-lock.sh npx prisma@5.22.0 migrate deploy
 
   echo "Seeding database for SERVER_ROLE=$ROLE..."
-  gosu node node prisma/seed.js
+  gosu node /usr/local/bin/retry-on-sqlite-lock.sh node prisma/seed.js
 else
   echo "Skipping database init for SERVER_ROLE=$ROLE"
 fi

@@ -265,8 +265,13 @@ docker compose -f docker-compose.split.yml restart agent-offline-monitor
 ### Restarting `server` alone (recreate, compose change)
 
 `up -d server` re-runs the one-shot `migrate` (dependency). Prisma's schema
-engine fails at once with `database is locked` when other roles are writing,
-and then `server` does not start (API down). Safe order:
+engine waits only a few seconds for the SQLite lock (measured: fails after
+~8 s while another process holds it) and then exits with `database is
+locked`; `server` does not start (API down). Since `main` after 2026-12-02 the
+entrypoint retries `migrate deploy` and the seed on that error
+(`server/scripts/retry-on-sqlite-lock.sh`: `SQLITE_LOCK_RETRIES`, default 20,
+`SQLITE_LOCK_RETRY_DELAY_SEC`, default 3), so a busy database delays `server`
+instead of stopping it. The order below still avoids the wait:
 
 ```bash
 docker compose -f docker-compose.split.yml stop worker retention agent-offline-monitor notifier

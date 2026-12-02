@@ -350,6 +350,9 @@ Prisma migrations: the history was squashed on 2026-12-02 into
 schema change adds a new migration with `prisma migrate dev`; never change a
 column by hand or with `db push` on a live database. Details and the
 production procedure: `docs/operations/runbook.md`, "Prisma migrations".
+The `migrate` entrypoint retries on `database is locked`
+(`server/scripts/retry-on-sqlite-lock.sh`); recreating `server` alone still
+follows runbook "Restarting `server` alone".
 
 ## Known Gaps
 

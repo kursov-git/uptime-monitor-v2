@@ -34,8 +34,9 @@ COPY --from=build /app/server/dist ./server/dist
 COPY --from=build /app/server/package*.json ./server/
 COPY --from=build /app/server/prisma ./server/prisma
 COPY --from=build /app/server/docker-entrypoint.sh /entrypoint.sh
+COPY --from=build /app/server/scripts/retry-on-sqlite-lock.sh /usr/local/bin/retry-on-sqlite-lock.sh
 
-RUN chmod +x /entrypoint.sh
+RUN chmod +x /entrypoint.sh /usr/local/bin/retry-on-sqlite-lock.sh
 RUN mkdir -p /data && chown -R node:node /app /data
 
 WORKDIR /app/server
