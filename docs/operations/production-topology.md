@@ -160,20 +160,24 @@ Current production state:
 - returned to live agent service on `2026-07-03`
 - fresh agent token was provisioned after the old revoked token was discarded
 - control-plane record is `ONLINE` with `agentVersion=1.0.0`
-- currently has only an inactive assigned monitor (`Портал дилера`), so the runtime can be online with `Loaded 0 jobs`
+- switched from the docker agent to the native Rust agent on 2026-12-02 (backlog PI-32, no soak by owner decision)
+
+Access:
+- from the Pi: `ssh ruvdsekb` (`skris@170.168.1.74:2332`, passwordless sudo)
 
 Current deployment mode:
-- docker compose + systemd (`local-build`)
+- native Rust agent + systemd (no Docker in the agent path)
 
 Current runtime characteristics:
-- service: `uptime-agent.service`
-- install dir: `/opt/uptime-agent`
-- env file: `/opt/uptime-agent/.env`
-- compose file: `/opt/uptime-agent/docker-compose.yml`
-- container: `uptime-agent`
-- local update checkout: `/home/skris/uptime-agent`
+- service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
+- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact from run `46822528793` (`main@7d2785b`), sha256 `de55c8c0…24940bf6`
+- env file: `/etc/uptime-agent-rs.env` (`root:root 0600`), keys copied from `/opt/uptime-agent/.env` (`MAIN_SERVER_URL`, `AGENT_TOKEN`, `ENCRYPTION_KEY_1`, tuning)
 - expected `MAIN_SERVER_URL=https://ping-agent.ru`
 - SSH port: `2332`
+
+Rollback (docker agent left in place, disabled):
+- `systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`
+- `/opt/uptime-agent` (`.env`, `docker-compose.yml`, `src`) and `/home/skris/uptime-agent` are untouched
 
 For evidence and incident follow-up, read:
 - `docs/operations/changelog-operations.md`
@@ -182,8 +186,8 @@ For evidence and incident follow-up, read:
 ### Canary Agent Host: `retzor-nl`
 
 Role:
-- canary for the native Rust agent (`apps/agent-rs`) before `ruvdsekb` is
-  switched; live since 2026-12-01, soak in progress
+- remote agent host with the native Rust agent (`apps/agent-rs`), first host
+  on it (canary since 2026-12-01; soak cancelled by the owner 2026-12-02)
 
 Access:
 - not reachable with the Pi `claudeops` identity; from pi2 the alias
@@ -192,7 +196,7 @@ Access:
 
 Current runtime characteristics:
 - service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
-- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46822528793` (`main@7d2785b`: SSRF guard, response time without retries, fixed-rate scheduling), version `1.0.0`, sha256 `de55c8c0…24940bf6`; installed 2026-12-02 07:15 CET, soak restarted then
+- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46822528793` (`main@7d2785b`: SSRF guard, response time without retries, fixed-rate scheduling), version `1.0.0`, sha256 `de55c8c0…24940bf6`; installed 2026-12-02 07:15 CET
 - earlier binaries kept for rollback in `/var/tmp/uptime-agent-rs-rollback/` (`/var/tmp` is cleaned after 30 days): `uptime-agent-rs-92bf3a7-e5f20e99`, `uptime-agent-rs-1.0.0-cd84ee9a` (`main@5836432`)
 - env file: `/etc/uptime-agent-rs.env` (`root:root 0600`): `MAIN_SERVER_URL=https://ping-agent.ru`, own token, no `ENCRYPTION_KEY_1`
 - `ALLOW_PRIVATE_MONITOR_TARGETS` left at default `false`

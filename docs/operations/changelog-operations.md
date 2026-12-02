@@ -6,6 +6,43 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Control plane updated to `main@5a789ad`; `ruvdsekb` switched to the Rust agent
+
+Hosts:
+- `uptime-main` (`onedashmsk`), `ruvdsekb`
+
+Why:
+- owner decision: the remote agent moves fully to Rust, soak cancelled
+  (backlog PI-32); the builtin worker needs the SSRF redirect/connect guard
+  (`main@92bf3a7`)
+
+Changes on `uptime-main`:
+- DB backup `uptime-20261202T062804Z.db` in `/data/backups` (`scripts/backup-db.sh`)
+- source backup `/root/backups/uptime-monitor-src-20261202-pre-ssrf.tgz`
+- previous images tagged `uptime-monitor-{server,worker,migrate,retention,agent-offline-monitor}:pre-20261202`
+- rsync (no `--delete`) of `package*.json`, `docker-compose.split.yml`,
+  `packages/`, `server/`, `client/`, `scripts/` from the Pi checkout; changed:
+  checker sources and tests only
+- `docker compose -f docker-compose.split.yml up -d --build server worker retention agent-offline-monitor`;
+  `client` not rebuilt (no runtime change)
+- verified: `post-deploy-smoke-check.sh` passed, `migrate` exit 0, worker
+  image contains the guard, both agents reconnected over SSE
+
+Changes on `ruvdsekb`:
+- installed `/usr/local/bin/uptime-agent-rs` (run `46822528793`, sha256
+  `de55c8c02811cd097b5895bcce1e66c3c9860831aac50a25c32bad8624940bf6`),
+  `/etc/uptime-agent-rs.env` (7 keys from `/opt/uptime-agent/.env`, `root:root 0600`),
+  `uptime-agent-rs.service`
+- `systemctl disable --now uptime-agent && systemctl enable --now uptime-agent-rs` at 06:35 UTC
+- verified: no containers, one process, `Loaded 1 jobs`, control plane shows
+  `ruvdsekb` `ONLINE` with fresh results from 06:35:59 UTC
+
+Rollback:
+- `uptime-main`: retag `uptime-monitor-*:pre-20261202` as `:latest`, extract the
+  source tarball into `/root/uptime-monitor`, `docker compose ... up -d` without `--build`
+- `ruvdsekb`: `systemctl disable --now uptime-agent-rs && systemctl enable --now uptime-agent`
+
+
 ### `retzor-nl`: canary on `main@7d2785b`
 
 Host:
