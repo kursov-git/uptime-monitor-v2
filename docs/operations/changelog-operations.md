@@ -6,6 +6,54 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### Control plane on `main@4417dbe`: alert state in the DB, notification outbox, `notifier` role (PI-33)
+
+Host:
+- `uptime-main`
+
+Why:
+- alert state lived in process memory (lost on restart, invisible to the API
+  for builtin-worker monitors in split runtime); `POST /api/agent/results`
+  waited for Telegram; plus builtin-worker fixed-rate scheduling and client
+  review fixes (`main@4417dbe`)
+
+Pre-checks (read-only, 11:2x UTC):
+- production columns match `schema.prisma`; 8 migrations applied, the new one
+  is additive (`CREATE TABLE` only)
+- no active monitor failing (no DOWN state to lose at the switch), no
+  fractional `intervalSeconds` (new API validation accepts whole seconds only)
+- Telegram and Zulip are both disabled in `NotificationSettings`, so no
+  notification was sent before or after the switch
+
+Changes:
+- DB backup `/data/backups/uptime-20261202T112920Z.db` (`scripts/backup-db.sh`)
+- source backup `/root/backups/uptime-monitor-src-20261202-pre-pi33.tgz`
+- previous images tagged `uptime-monitor-{server,worker,migrate,retention,agent-offline-monitor,client}:pre-20261202-pi33`
+- rsync (no `--delete`) of `package*.json`, `docker-compose.split.yml`,
+  `packages/`, `server/`, `client/`, `scripts/` from the Pi checkout (dry run
+  first: only files of `4417dbe`)
+- migration tested on a copy of the backup in a throwaway container of the new
+  `migrate` image: applied, `prisma migrate diff` copy vs schema empty,
+  `PRAGMA integrity_check` ok; copy removed
+- `docker compose ... up -d migrate server worker retention agent-offline-monitor notifier client`
+  at 11:34 UTC; migration `20261202120000_alert_state_and_notification_outbox`
+  applied; new container `uptime-server-notifier`
+- verified: `post-deploy-smoke-check.sh` passed (`/status`, `/api/public/status`
+  200; external `/health*` 403 by allowlist), `cluster.*` present and fresh for
+  api/worker/retention/agentOfflineMonitor/notifier, no error-level logs in
+  any role 3 min after start, worker checks and both agents' results arriving
+  (`/api/agent/results` 7-9 ms)
+- not verified: a real notification end to end (no channel enabled)
+
+Rollback:
+- `cd /root/uptime-monitor && docker compose -f docker-compose.split.yml stop notifier && docker compose -f docker-compose.split.yml rm -f notifier`
+- retag `uptime-monitor-*:pre-20261202-pi33` as `:latest`, extract
+  `/root/backups/uptime-monitor-src-20261202-pre-pi33.tgz` into `/root`,
+  `docker compose ... up -d server worker retention agent-offline-monitor client` without `--build`
+- the new tables can stay (old code ignores them); a full DB rollback is
+  `scripts/restore-db.sh /data/backups/uptime-20261202T112920Z.db` and loses
+  results written since 11:29 UTC
+
 ### Agent 1.1.0 on both hosts; control-plane client for 1.1.0
 
 Hosts:

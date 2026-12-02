@@ -61,6 +61,7 @@ Services expected there:
 - `uptime-server-worker`
 - `uptime-server-retention`
 - `uptime-server-agent-offline`
+- `uptime-server-notifier` (since 2026-12-02, PI-33: sends queued Telegram/Zulip notifications)
 - `uptime-client`
 - `certbot`
 
@@ -85,11 +86,12 @@ Operationally restricted surfaces:
 
 Current runtime telemetry (`/health/runtime`):
 - returns per-service health with a top-level `cluster` section aggregating all split-runtime containers
-- each service heartbeats its runtime state into a shared SQLite table; the API container reads the latest heartbeat from each role
-- `cluster.api` / `cluster.worker` / `cluster.retention` / `cluster.agentOfflineMonitor` — each reports `present`, `fresh`, `hostname`, `pid`, `startedAt`, `updatedAt`, and role-specific status
+- each service writes its runtime state every 5 s to `/data/runtime-status/<role>.json` on the shared volume; the API container reads the latest file of each role (stale after 20 s)
+- `cluster.api` / `cluster.worker` / `cluster.retention` / `cluster.agentOfflineMonitor` / `cluster.notifier` — each reports `present`, `fresh`, `hostname`, `pid`, `startedAt`, `updatedAt`, and role-specific status
 - `cluster.worker.status` includes `scheduledMonitors`, `lastCheckMonitorId`, `lastCheckMonitorName`, `syncLoopActive`
 - `cluster.retention.status` includes `lastDeletedCheckResults`, `lastRetentionDays`, `lastBusyRetryCount`
 - `cluster.agentOfflineMonitor.status` includes `lastMarkedOfflineCount`
+- `cluster.notifier.status` includes `pendingCount`, `lastSentCount`, `lastFailedCount`, `lastError`
 - `streams.browserSse` and `streams.agentSse` report connection counts and event log stats
 - `caches.publicStatus` reports cache hit/miss/stale-serve counts with a 5-second TTL
 
