@@ -192,15 +192,15 @@ Access:
 
 Current runtime characteristics:
 - service: `uptime-agent-rs.service` (from `deployment/agent/uptime-agent-rs.service`, `DynamicUser`)
-- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46739107376` (`main@92bf3a7`, SSRF redirect/connect guard), version `1.0.0`, sha256 `e5f20e99…d6ee5f7`; installed 2026-12-02, soak restarted then
-- previous binary (`main@5836432`, sha256 `cd84ee9a…f8d396dd`) kept for rollback at `/var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-1.0.0-cd84ee9a` (`/var/tmp` is cleaned after 30 days)
+- binary: `/usr/local/bin/uptime-agent-rs`, CI artifact `uptime-agent-rs-x86_64` from run `46822528793` (`main@7d2785b`: SSRF guard, response time without retries, fixed-rate scheduling), version `1.0.0`, sha256 `de55c8c0…24940bf6`; installed 2026-12-02 07:15 CET, soak restarted then
+- earlier binaries kept for rollback in `/var/tmp/uptime-agent-rs-rollback/` (`/var/tmp` is cleaned after 30 days): `uptime-agent-rs-92bf3a7-e5f20e99`, `uptime-agent-rs-1.0.0-cd84ee9a` (`main@5836432`)
 - env file: `/etc/uptime-agent-rs.env` (`root:root 0600`): `MAIN_SERVER_URL=https://ping-agent.ru`, own token, no `ENCRYPTION_KEY_1`
 - `ALLOW_PRIVATE_MONITOR_TARGETS` left at default `false`
 - no `uptime-agent.service` on this host
 - monitors: a small set reassigned to it by the owner (1 job at start)
 
 Rollback:
-- previous binary: `install -m 0755 /var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-1.0.0-cd84ee9a /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+- previous binary: `install -m 0755 /var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-92bf3a7-e5f20e99 /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
 - whole canary: `systemctl disable --now uptime-agent-rs`, remove the binary, env file and
   unit; reassign its monitors back and revoke the agent in the control plane
 

@@ -6,6 +6,26 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-02
 
+### `retzor-nl`: canary on `main@7d2785b`
+
+Host:
+- `retzor-nl`
+
+Why:
+- `main@7d2785b` (Rust agent is canonical): response time without retries and
+  fixed-rate scheduling; the canary soaks the build `ruvdsekb` will get
+
+Changes:
+- soak of `main@92bf3a7` stopped after 23 min (`NRestarts=0`, no errors)
+- installed the CI artifact from run `46822528793` (sha256
+  `de55c8c02811cd097b5895bcce1e66c3c9860831aac50a25c32bad8624940bf6`),
+  restarted 07:15 CET: `Loaded 2 jobs`, one process, RSS 3.9 MB; soak restarts
+- previous binary kept at `/var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-92bf3a7-e5f20e99`
+
+Rollback:
+- `install -m 0755 /var/tmp/uptime-agent-rs-rollback/uptime-agent-rs-92bf3a7-e5f20e99 /usr/local/bin/uptime-agent-rs && systemctl restart uptime-agent-rs`
+
+
 ### `retzor-nl`: canary moved to the SSRF-guarded build
 
 Host:
