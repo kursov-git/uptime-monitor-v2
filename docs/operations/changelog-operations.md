@@ -21,6 +21,13 @@ apply. Kept as the single rollback point: `uptime-monitor-*:pre-20261202-lockret
 (March-November) and unrelated images were not touched. Free space on `/`:
 21 GB -> 24 GB.
 
+Later the same day (owner request): all 21 older DB backups in `/data/backups`
+removed (2026-03-10 ... 2026-11-19, including
+`uptime-before-ruvdsekb-rename-20260703T082035Z.db` and
+`uptime-20261119-pre-cloudruvm1-revoke.db`); rollback references to them in
+earlier entries no longer apply. Only `uptime-20261202T192802Z.db` remains.
+Free space: 25 GB.
+
 ## 2026-12-02
 
 ### Server image retries `migrate` on a locked SQLite (`main@9397450`)
