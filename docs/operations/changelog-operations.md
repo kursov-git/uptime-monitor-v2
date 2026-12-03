@@ -6,6 +6,24 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-03
 
+### Monitor History chart: one line per executor (`main@9d2b6ca`, client only)
+
+Host:
+- `uptime-main`
+
+Changes (owner go-ahead):
+- the chart of a monitor with several executors drew one line zigzagging
+  between their results; now one line per executor, an orange ring for a
+  failure from that location only, a red dot when the monitor was DOWN
+- previous image tagged `uptime-monitor-client:pre-20261203-pi35chart`;
+  rsync of the four client files (host matched `e965971`);
+  `up -d --build client` 14:12-14:15 UTC, server untouched
+- verified: new bundle served, smoke check 200/200
+
+Rollback:
+- retag `uptime-monitor-client:pre-20261203-pi35chart` as `:latest`,
+  `docker compose -f docker-compose.split.yml up -d --no-deps client`
+
 ### Monitors with several executors (`main@da2250f`, PI-35); `alutech-group.com` from Moscow and Yekaterinburg
 
 Host:
