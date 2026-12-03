@@ -6,6 +6,45 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-03
 
+### Builtin worker and TS checker removed (`main@edd443a`, PI-34 Stage 2)
+
+Host:
+- `uptime-main`
+
+Why:
+- owner decision the same day: delete now, without the planned 24 h soak
+  ("not prod enough to worry; fix on the fly")
+
+Changes:
+- DB backup `/data/backups/uptime-20261203T114755Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261203-pre-pi34-stage2.tgz`; images tagged
+  `uptime-monitor-{server,migrate,retention,agent-offline-monitor,notifier,client}:pre-20261203-pi34-stage2`
+- rsync of the modified non-doc files of `edd443a` (host matched `ecf21fc`,
+  checksum dry run); removed on the host by name: `packages/checker/`,
+  `server/src/worker.ts`, `server/src/__tests__/{worker,checker}.test.ts`,
+  `server/src/__tests__/checkerTestUtils.ts` (a whole-tree `--delete` would also
+  have removed host-only files such as `client/nginx.conf.bak.*`)
+- built server, migrate, retention, agent-offline-monitor, notifier (client
+  unchanged); safe order 11:51:16-11:52:05: old API stopped ~11:51:59, new API
+  served from 11:52:05 (~6 s); `migrate` "No pending migrations"
+- `uptime-monitor-worker:latest` untagged; the worker image stays only as
+  `:pre-20261203-pi34` and `:pre-20261202-lockretry`
+
+Verified 11:53 UTC:
+- both control-plane monitors kept getting results from agent `uptime-main`
+  every ~10 s / ~60 s through the restart (the agent queued 2 results while
+  the API was down and delivered them)
+- `/health/runtime`: no `worker` in `services`, `cluster` or `runtime`;
+  `localAgent` ONLINE 1.1.0; api, retention, agentOfflineMonitor, notifier
+  present and fresh; smoke check 200/200; no error-level logs
+
+Rollback:
+- to Stage 1 (worker code present, not running): retag
+  `uptime-monitor-*:pre-20261203-pi34-stage2` as `:latest`, extract the
+  stage-2 source tarball, same safe order without `--build`
+- to the builtin worker: the Stage 1 rollback in the next entry, using the
+  `:pre-20261203-pi34` images and source tarball
+
 ### Control-plane checks moved from the builtin worker to a local Rust agent (`main@a8b0bca`, PI-34 Stage 1)
 
 Host:

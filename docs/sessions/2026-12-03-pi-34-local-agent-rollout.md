@@ -73,3 +73,16 @@ container (owner chose this over UI registration; token written only to
 the procedure: the worker was briefly stopped for the step-2 API restart (safe
 order) and `docker compose start worker` left it down 4 min (migrate on a
 locked DB); runbook updated. Soak window: 2026-12-03 11:20 to 2026-12-04 11:20 UTC.
+
+## Stage 2 Done Without Soak (2026-12-03 11:47-11:53 UTC)
+
+Owner waived the 24 h soak ~30 min after the switch. Stage 2 (`edd443a`) was
+written, tested and deployed by Claude in one pass, without an independent
+review round: server 166 tests, client 65, e2e 9 (pi2), `cargo test` 44 with
+fmt/clippy (pi2; no cargo on PI), contract scan. Decisions: parity fixtures
+moved to `apps/agent-rs/tests/fixtures/parity/`; the cross-process alert-state
+test now drives `FlappingService` from a separate module graph (red check:
+fails without the writes); `jsjson.rs`/`jsfmt.rs` kept because they define how
+configured body assertions behave. Deploy record and rollback:
+`docs/operations/changelog-operations.md`. Not verified: a live DOWN/UP and
+an AGENT_OFFLINE/ONLINE notification through the local agent.
