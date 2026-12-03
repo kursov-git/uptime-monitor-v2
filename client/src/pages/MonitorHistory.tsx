@@ -4,7 +4,7 @@ import type { MonitorStatsPath } from '../api';
 import { executorNameForResult, executorSummary, hasSeveralExecutors } from '../lib/monitorExecutors';
 import type { NotificationHistoryEntry } from '@uptime-monitor/shared';
 import {
-    AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea
+    ComposedChart, Area, Line, Legend, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea
 } from 'recharts';
 import { useParams, useNavigate } from 'react-router-dom';
 import TimeRangeFilter, { TimeRangeValue, computeAbsoluteRange, resolveTimeRangeLabel } from '../components/TimeRangeFilter';
@@ -12,6 +12,8 @@ import { useAuth } from '../contexts/AuthContext';
 import {
     buildChartTickIndexes,
     buildChartPoints,
+    buildChartSeries,
+    responseTimeForSeries,
     detailCheckError,
     downsampleChartData,
     formatChartPointsForSpan,
@@ -83,6 +85,19 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
     const chartSpanMs = getChartSpanMs(chartData);
     const chartDataWithFormattedTicks = useMemo(() => formatChartPointsForSpan(chartData), [chartData]);
     const chartTickIndexes = useMemo(() => buildChartTickIndexes(chartDataWithFormattedTicks, chartSpanMs), [chartDataWithFormattedTicks, chartSpanMs]);
+    // Several executors: one response-time line per executor instead of one
+    // line zigzagging between their results.
+    const isMultiExecutorChart = Boolean(monitor && hasSeveralExecutors(monitor));
+    const chartSeries = useMemo(
+        () => (monitor && isMultiExecutorChart
+            ? buildChartSeries(
+                chartDataWithFormattedTicks,
+                (agentId) => executorNameForResult(monitor, agentId),
+                (monitor.extraAgents ?? []).map((agent) => agent.id),
+            )
+            : []),
+        [monitor, isMultiExecutorChart, chartDataWithFormattedTicks],
+    );
 
     const fetchHistory = useCallback(async () => {
         if (!monitorId) return;
@@ -199,9 +214,15 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
     const CustomTooltip = ({ active, payload }: ChartTooltipProps) => {
         const data = payload?.[0]?.payload;
         if (!active || !data) return null;
+        const overallUp = data.isUpOverall ?? data.isUp;
         return (
             <div className="history-tooltip">
                 <div className="history-tooltip-time">{data.timeLabel}</div>
+                {isMultiExecutorChart && monitor && (
+                    <div className="history-tooltip-meta">
+                        from {executorNameForResult(monitor, data.agentId)}
+                    </div>
+                )}
                 <div className="history-tooltip-grid">
                     <div className={`history-tooltip-status ${data.isUp ? 'up' : 'down'}`}>
                         {data.isUp ? '● UP' : '● DOWN'}
@@ -211,6 +232,11 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                         HTTP {data.statusCode ?? '—'}
                     </div>
                 </div>
+                {isMultiExecutorChart && (
+                    <div className={`history-tooltip-status ${overallUp ? 'up' : 'down'}`}>
+                        Monitor {overallUp ? 'UP' : 'DOWN'}{!data.isUp && overallUp ? ' (failed from this location only)' : ''}
+                    </div>
+                )}
             </div>
         );
     };
@@ -412,7 +438,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                 {chartData.length > 0 ? (
                     <div className="history-chart-shell history-chart-zoomable">
                         <ResponsiveContainer width="100%" height={300}>
-                        <AreaChart
+                        <ComposedChart
                             data={chartDataWithFormattedTicks}
                             margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
                             onMouseDown={handleChartMouseDown}
@@ -451,40 +477,84 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                                     strokeOpacity={0}
                                 />
                             )}
-                            <Area
-                                type="monotone"
-                                dataKey="responseTime"
-                                stroke="#3b82f6"
-                                strokeWidth={2}
-                                fill="url(#responseGrad)"
-                                isAnimationActive={false}
-                                dot={chartDataWithFormattedTicks.length <= 1200 ? ((props: unknown) => {
-                                    const { cx, cy, payload } = props as ChartDotProps;
-                                    if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) {
-                                        return <circle r={0} />;
-                                    }
-                                    if (!payload.isUp) {
-                                        return (
-                                            <circle
-                                                key={`dot-${cx}-${cy}`}
-                                                cx={cx}
-                                                cy={cy}
-                                                r={4}
-                                                fill="#ef4444"
-                                                stroke="#ef4444"
-                                            />
-                                        );
-                                    }
-                                    return <circle key={`dot-${cx}-${cy}`} r={0} />;
-                                }) : false}
-                            />
-                        </AreaChart>
+                            {isMultiExecutorChart ? (
+                                chartSeries.map((series) => (
+                                    <Line
+                                        key={series.key || 'none'}
+                                        type="monotone"
+                                        name={series.name}
+                                        dataKey={(point: ChartPoint) => responseTimeForSeries(point, series.key)}
+                                        stroke={series.color}
+                                        strokeWidth={2}
+                                        connectNulls
+                                        isAnimationActive={false}
+                                        dot={chartDataWithFormattedTicks.length <= 1200 ? ((props: unknown) => {
+                                            const { cx, cy, payload } = props as ChartDotProps;
+                                            if (typeof cx !== 'number' || typeof cy !== 'number' || !payload
+                                                || (payload.agentId ?? '') !== series.key || payload.isUp) {
+                                                return <circle key={`dot-${series.key}-${cx}-${cy}`} r={0} />;
+                                            }
+                                            // Red: the monitor was DOWN (every location failed);
+                                            // orange ring: only this location failed.
+                                            const monitorDown = payload.isUpOverall === false;
+                                            return (
+                                                <circle
+                                                    key={`dot-${series.key}-${cx}-${cy}`}
+                                                    cx={cx}
+                                                    cy={cy}
+                                                    r={4}
+                                                    fill={monitorDown ? '#ef4444' : '#ffffff'}
+                                                    stroke={monitorDown ? '#ef4444' : '#f59e0b'}
+                                                    strokeWidth={2}
+                                                />
+                                            );
+                                        }) : false}
+                                    />
+                                ))
+                            ) : (
+                                <Area
+                                    type="monotone"
+                                    dataKey="responseTime"
+                                    stroke="#3b82f6"
+                                    strokeWidth={2}
+                                    fill="url(#responseGrad)"
+                                    isAnimationActive={false}
+                                    dot={chartDataWithFormattedTicks.length <= 1200 ? ((props: unknown) => {
+                                        const { cx, cy, payload } = props as ChartDotProps;
+                                        if (typeof cx !== 'number' || typeof cy !== 'number' || !payload) {
+                                            return <circle r={0} />;
+                                        }
+                                        if (!payload.isUp) {
+                                            return (
+                                                <circle
+                                                    key={`dot-${cx}-${cy}`}
+                                                    cx={cx}
+                                                    cy={cy}
+                                                    r={4}
+                                                    fill="#ef4444"
+                                                    stroke="#ef4444"
+                                                />
+                                            );
+                                        }
+                                        return <circle key={`dot-${cx}-${cy}`} r={0} />;
+                                    }) : false}
+                                />
+                            )}
+                            {isMultiExecutorChart && <Legend verticalAlign="top" height={28} iconType="plainline" itemSorter={null} />}
+                        </ComposedChart>
                         </ResponsiveContainer>
                     </div>
                 ) : (
                     <div className="empty-state" style={{ padding: '40px 20px' }}>
                         <p>No check results yet</p>
                     </div>
+                )}
+                {chartData.length > 0 && isMultiExecutorChart && (
+                    <p className="history-chart-note">
+                        One line per location. <span className="history-chart-note-mark local">○</span> failed from that
+                        location only (monitor stayed UP); <span className="history-chart-note-mark down">●</span> the
+                        monitor was DOWN: every location failed.
+                    </p>
                 )}
             </div>
 

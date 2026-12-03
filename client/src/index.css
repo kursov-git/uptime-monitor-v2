@@ -3014,6 +3014,21 @@ tr:hover td {
   white-space: nowrap;
 }
 
+.history-chart-note {
+  margin: 8px 4px 0;
+  font-size: 0.78rem;
+  color: #64748b;
+}
+
+.history-chart-note-mark.local {
+  color: #f59e0b;
+  font-weight: 700;
+}
+
+.history-chart-note-mark.down {
+  color: #ef4444;
+}
+
 .history-ledger-executor {
   display: block;
   font-family: inherit;

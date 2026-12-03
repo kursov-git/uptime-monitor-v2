@@ -8,6 +8,54 @@ export interface ChartPoint {
     responseTime: number;
     isUp: boolean;
     statusCode: number | null;
+    /** Executor that produced the result (null for results without one). */
+    agentId: string | null;
+    /** Monitor-level availability for monitors with several executors (else null). */
+    isUpOverall: boolean | null;
+}
+
+export interface ChartSeries {
+    /** agentId of the executor, or '' for results without one. */
+    key: string;
+    name: string;
+    color: string;
+}
+
+// Line colours avoid red and orange, which mark failures on the chart.
+const SERIES_COLORS = ['#3b82f6', '#8b5cf6', '#0d9488', '#64748b', '#a16207', '#0e7490'];
+
+/**
+ * One line per executor: the primary one first, then the extra executors in
+ * their configured order (`extraAgentIds`), then anything else seen in the
+ * results. `nameOf` resolves an agentId to the executor's label.
+ */
+export function buildChartSeries(
+    points: Array<Pick<ChartPoint, 'agentId'>>,
+    nameOf: (agentId: string | null) => string,
+    extraAgentIds: readonly string[] = [],
+): ChartSeries[] {
+    const keys: string[] = [];
+    for (const point of points) {
+        const key = point.agentId ?? '';
+        if (!keys.includes(key)) keys.push(key);
+    }
+    // The primary executor is whichever key is not an extra one (its id is
+    // not known to the client when it is the control-plane agent).
+    const rank = (key: string) => {
+        const extraIndex = extraAgentIds.indexOf(key);
+        return extraIndex === -1 ? -1 : extraIndex;
+    };
+    keys.sort((a, b) => rank(a) - rank(b));
+    return keys.map((key, index) => ({
+        key,
+        name: nameOf(key || null),
+        color: SERIES_COLORS[index % SERIES_COLORS.length],
+    }));
+}
+
+/** Response time of a point on the line of `seriesKey`, or null when the point belongs to another executor. */
+export function responseTimeForSeries(point: ChartPoint, seriesKey: string): number | null {
+    return (point.agentId ?? '') === seriesKey ? point.responseTime : null;
 }
 
 interface ChartHoverState {
@@ -55,6 +103,8 @@ export function buildChartPoints(results: CheckResult[]): ChartPoint[] {
             responseTime: result.responseTimeMs,
             isUp: result.isUp,
             statusCode: result.statusCode,
+            agentId: result.agentId ?? null,
+            isUpOverall: result.isUpOverall ?? null,
         };
     });
 }

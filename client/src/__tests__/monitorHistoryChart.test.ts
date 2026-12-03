@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildChartPoints,
+    buildChartSeries,
     buildChartTickIndexes,
+    responseTimeForSeries,
     detailCheckError,
     downsampleChartData,
     formatChartPointsForSpan,
@@ -21,6 +23,8 @@ function point(index: number, overrides: Partial<ChartPoint> = {}): ChartPoint {
         responseTime: 100 + index,
         isUp: true,
         statusCode: 200,
+        agentId: null,
+        isUpOverall: null,
         ...overrides,
     };
 }
@@ -113,5 +117,28 @@ describe('monitorHistoryChart helpers', () => {
         expect(summarizeCheckError(rawError)).toBe('TLS handshake failed');
         expect(detailCheckError(rawError)).toBe(rawError);
         expect(summarizeCheckError(null)).toBe('Healthy response');
+    });
+
+    it('splits results of several executors into one series each', () => {
+        const points = buildChartPoints([
+            result(3, { agentId: 'ekb', isUp: false, isUpOverall: true, responseTimeMs: 900 }),
+            result(2, { agentId: 'msk', responseTimeMs: 40, isUpOverall: true }),
+            result(1, { agentId: 'ekb', responseTimeMs: 120, isUpOverall: true }),
+            result(0, { agentId: 'msk', responseTimeMs: 50, isUpOverall: true }),
+        ]);
+
+        // Yekaterinburg reported first, but Moscow is the primary executor.
+        const series = buildChartSeries(
+            [...points].reverse(),
+            (agentId) => (agentId === 'msk' ? 'Moscow' : 'Yekaterinburg'),
+            ['ekb'],
+        );
+        expect(series.map(({ key, name }) => [key, name])).toEqual([['msk', 'Moscow'], ['ekb', 'Yekaterinburg']]);
+        expect(series.map((entry) => entry.color)).not.toContain('#f59e0b');
+        expect(new Set(series.map((entry) => entry.color)).size).toBe(2);
+
+        expect(points.map((entry) => responseTimeForSeries(entry, 'msk'))).toEqual([50, null, 40, null]);
+        expect(points.map((entry) => responseTimeForSeries(entry, 'ekb'))).toEqual([null, 120, null, 900]);
+        expect(points[3]).toMatchObject({ agentId: 'ekb', isUp: false, isUpOverall: true });
     });
 });
