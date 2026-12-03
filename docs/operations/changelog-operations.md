@@ -4,6 +4,23 @@ This file records meaningful operational changes in running environments.
 It is intended for future operators and AI agents that need a compact history of what changed in production and on the managed hosts.
 It is chronological history, not the current topology source; use `docs/operations/production-topology.md` for current host roles and trusted agent inventory.
 
+## 2026-12-03
+
+### Cleanup of the 2026-12-02 rollback points on `uptime-main`
+
+Removed (owner request; the stack ran ~12 h on `main@9397450` without errors):
+- image tags `uptime-monitor-*:pre-20261202`, `:pre-20261202-pi33`, `:pre-20261202-squash`
+- DB backups `uptime-20261202T062804Z.db`, `T112920Z`, `T144800Z`, `T191348Z`
+- `/root/backups/uptime-monitor-src-20261202-pre-{ssrf,pi33,squash}.tgz`,
+  `/root/backups/docker-compose.split.yml.pre-telegram-pin-20261202`
+
+The rollback commands in the 2026-12-02 entries that use these no longer
+apply. Kept as the single rollback point: `uptime-monitor-*:pre-20261202-lockretry`,
+`/data/backups/uptime-20261202T192802Z.db`,
+`/root/backups/uptime-monitor-src-20261202-pre-lock-retry.tgz`. Older backups
+(March-November) and unrelated images were not touched. Free space on `/`:
+21 GB -> 24 GB.
+
 ## 2026-12-02
 
 ### Server image retries `migrate` on a locked SQLite (`main@9397450`)
