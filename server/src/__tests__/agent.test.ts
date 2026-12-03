@@ -471,11 +471,13 @@ describe('Agent API (Integration)', () => {
             expect(deleteRes.statusCode).toBe(200);
             expect(publishSpy).toHaveBeenLastCalledWith('monitor.delete', { monitorId, agentId: localAgent.id });
 
-            // Events with explicit agentId: null never match an unrelated agent on replay.
+            // Events with explicit agentId: null never match any agent on replay.
+            const cursorBeforeNull = agentSseService.getStatus().lastEventId;
             agentSseService.publish('monitor.upsert', { monitorId: 'null-id', agentId: null });
-            const replayRemote = agentSseService.replaySince(remoteAgent.id, 0);
-            const replayLocal = agentSseService.replaySince(localAgent.id, 0);
-            expect(replayLocal.replayed).toBeGreaterThan(replayRemote.replayed);
+            const replayRemote = agentSseService.replaySince(remoteAgent.id, cursorBeforeNull);
+            const replayLocal = agentSseService.replaySince(localAgent.id, cursorBeforeNull);
+            expect(replayRemote.replayed).toBe(0);
+            expect(replayLocal.replayed).toBe(0);
         } finally {
             publishSpy.mockRestore();
             serverEnv.builtinAgentId = previousBuiltinId;

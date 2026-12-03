@@ -202,6 +202,21 @@ describe('Agents API (Integration)', () => {
             const list = JSON.parse(listRes.body);
             expect(list[0]._count.monitors).toBe(1);
 
+            const rotateRes = await app.inject({
+                method: 'POST',
+                url: `/api/agents/${created.agent.id}/rotate-token`,
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            expect(rotateRes.statusCode).toBe(200);
+
+            const revokeRes = await app.inject({
+                method: 'POST',
+                url: `/api/agents/${created.agent.id}/revoke`,
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            expect(revokeRes.statusCode).toBe(409);
+            expect(JSON.parse(revokeRes.body).error).toContain('BUILTIN_AGENT_ID');
+
             const deleteRes = await app.inject({
                 method: 'DELETE',
                 url: `/api/agents/${created.agent.id}`,

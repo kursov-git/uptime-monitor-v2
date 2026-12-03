@@ -220,6 +220,7 @@ Rollout order on `uptime-main`:
 2. Deploy updated `server`, `agent-offline-monitor`, `retention`, `notifier`, and `client` with `BUILTIN_AGENT_ID` still unset (`worker` keeps checking `agentId = null` monitors).
 3. Register the `uptime-main` agent in the UI (`/agents`), install `uptime-agent-rs.service` on `uptime-main` (`MAIN_SERVER_URL=https://ping-agent.ru`, `ALLOW_PRIVATE_MONITOR_TARGETS=false` matching server, `ENCRYPTION_KEY_1` matching `ENCRYPTION_KEY`), and confirm it is `ONLINE` with `Loaded 0 jobs`.
 4. Stop and remove the legacy worker container: `docker compose -f docker-compose.split.yml stop worker && docker compose -f docker-compose.split.yml rm -f worker`.
+   (From this step through step 6, no executor runs `agentId = null` monitors; this brief check gap — roughly the duration of steps 4–6 — is the deliberate trade-off to prevent double checks, so execute steps 4–6 back-to-back.)
 5. Set `BUILTIN_AGENT_ID=<local-agent-uuid>` in `/root/uptime-monitor/.env` and recreate `server` and `agent-offline-monitor` (`docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor`).
 6. Restart `uptime-agent-rs` (`systemctl restart uptime-agent-rs`) so it immediately runs `bootstrap_jobs()` and loads the `agentId = null` monitors; verify `journalctl -u uptime-agent-rs` shows `Loaded N jobs` and `/health/runtime` shows `localAgent.status === "ONLINE"`.
 

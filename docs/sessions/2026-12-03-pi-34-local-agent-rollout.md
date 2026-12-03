@@ -32,7 +32,7 @@ Never run `uptime-server-worker` and `uptime-agent-rs` with `BUILTIN_AGENT_ID` e
    ```
 3. In the UI (`/agents`), register agent `uptime-main` (capture UUID and one-time `AGENT_TOKEN`).
 4. Install `uptime-agent-rs` on `uptime-main` via `scripts/install-agent.sh` with `MAIN_SERVER_URL=https://ping-agent.ru`, `AGENT_TOKEN=<token>`, `ENCRYPTION_KEY_1=<ENCRYPTION_KEY>`, `ALLOW_PRIVATE_MONITOR_TARGETS=false`. Confirm `journalctl -u uptime-agent-rs` logs `Loaded 0 jobs` and UI shows `ONLINE`.
-5. Stop and remove legacy `worker`:
+5. Stop and remove legacy `worker` (run steps 5–7 back-to-back: between stopping `worker` here and restarting `uptime-agent-rs` in step 7, no executor runs `agentId = null` monitors; this brief check gap — roughly the duration of steps 5–7 — is the deliberate trade-off against double checks):
    ```bash
    sudo docker compose -f docker-compose.split.yml stop worker
    sudo docker compose -f docker-compose.split.yml rm -f worker

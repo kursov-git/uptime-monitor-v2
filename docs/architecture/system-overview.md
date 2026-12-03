@@ -228,7 +228,7 @@ Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) move 
 - When `BUILTIN_AGENT_ID` is set to the local `Agent` UUID:
   - `GET /api/agent/jobs` returns both explicitly assigned monitors (`agentId = BUILTIN_AGENT_ID`) and unassigned monitors (`agentId = null`) to that agent only (other agents never receive `agentId = null` jobs).
   - `POST /api/agent/results` accepts results for `agentId = null` monitors from `BUILTIN_AGENT_ID` only and records `CheckResult.agentId = BUILTIN_AGENT_ID` and `Check source: <local-agent-name>` in monitor notifications.
-  - Monitor create/update/toggle/delete endpoints route `agent.upsert` / `agent.delete` SSE events for `agentId = null` monitors to `BUILTIN_AGENT_ID` (and emit `delete` to the old executor + `upsert` to the new executor when switching between `null` and a remote agent).
+  - Monitor create/update/toggle/delete endpoints route `monitor.upsert` / `monitor.delete` SSE events for `agentId = null` monitors to `BUILTIN_AGENT_ID` (and emit `monitor.delete` to the old executor + `monitor.upsert` to the new executor when switching between `null` and a remote agent).
   - `agent-offline-monitor` and `POST /api/agent/heartbeat` include `agentId = null` monitors in `Assigned monitors` counts for `BUILTIN_AGENT_ID`, and `DELETE /api/agents/:id` blocks deleting the configured `BUILTIN_AGENT_ID`.
 - **Why chosen over the alternative (migrating `agentId = null` rows to a non-null local agent ID and making agent required in the form):**
   - Zero DB migration on production SQLite and zero disruption to existing monitor records or API/UI contracts.

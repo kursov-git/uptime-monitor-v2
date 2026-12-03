@@ -24,6 +24,10 @@ function generateAgentToken(): string {
     return crypto.randomBytes(32).toString('base64url');
 }
 
+function builtinAgentGuardMessage(action: 'revoke' | 'delete'): string {
+    return `Agent is configured as BUILTIN_AGENT_ID. Reconfigure BUILTIN_AGENT_ID before ${action === 'revoke' ? 'revoking' : 'deleting'} this agent.`;
+}
+
 export default async function agentsRoutes(fastify: FastifyInstance) {
     fastify.get('/', {
         preHandler: [authenticateJWT, requireAdmin],
@@ -188,6 +192,12 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
             return reply.status(404).send({ error: 'Agent not found' });
         }
 
+        if (isBuiltinAgentId(id)) {
+            return reply.status(409).send({
+                error: builtinAgentGuardMessage('revoke'),
+            });
+        }
+
         const revoked = await prisma.agent.update({
             where: { id },
             data: {
@@ -228,7 +238,7 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
 
         if (isBuiltinAgentId(id)) {
             return reply.status(409).send({
-                error: 'Agent is configured as BUILTIN_AGENT_ID. Reconfigure BUILTIN_AGENT_ID before deleting this agent.',
+                error: builtinAgentGuardMessage('delete'),
             });
         }
 
