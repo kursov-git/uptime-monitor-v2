@@ -121,7 +121,7 @@ describe('MonitorForm', () => {
     it('sends extra executors, never the primary one', async () => {
         const agent = (id: string, name: string): Agent => ({
             id, name, status: 'ONLINE', agentVersion: '1.1.0', heartbeatIntervalSec: 30, offlineAfterSec: 90,
-            lastSeen: new Date().toISOString(), lastSeenIp: null, lastSeenCountry: null, lastSeenCity: null,
+            lastSeen: new Date().toISOString(), lastSeenIp: null, location: null, provider: null,
             revokedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
             _count: { monitors: 0 },
         });

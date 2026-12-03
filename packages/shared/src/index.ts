@@ -149,8 +149,10 @@ export interface Agent {
     offlineAfterSec: number;
     lastSeen: string;
     lastSeenIp: string | null;
-    lastSeenCountry: string | null;
-    lastSeenCity: string | null;
+    /** Declared by the operator, e.g. "Москва, Россия". */
+    location: string | null;
+    /** Hosting provider, declared by the operator. */
+    provider: string | null;
     revokedAt: string | null;
     createdAt: string;
     updatedAt: string;

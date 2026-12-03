@@ -5,6 +5,7 @@ import {
     buildAgentInstallScript,
     buildAgentSystemdSnippet,
     formatAgentLocation,
+    formatAgentProvider,
     getAgentAttentionFlags,
     getAgentVersionLabel,
     sortAgentsForAttention,
@@ -22,6 +23,8 @@ export default function AgentsPage() {
     const [name, setName] = useState('');
     const [heartbeatIntervalSec, setHeartbeatIntervalSec] = useState(30);
     const [offlineAfterSec, setOfflineAfterSec] = useState(90);
+    const [location, setLocation] = useState('');
+    const [provider, setProvider] = useState('');
     const [createdToken, setCreatedToken] = useState('');
     const [registrationName, setRegistrationName] = useState('');
     const [registrationAgentId, setRegistrationAgentId] = useState('');
@@ -53,11 +56,13 @@ export default function AgentsPage() {
         setRegistrationAgentId('');
         setCopyMessage('');
         try {
-            const res = await agentsApi.post('/', { name, heartbeatIntervalSec, offlineAfterSec });
+            const res = await agentsApi.post('/', { name, heartbeatIntervalSec, offlineAfterSec, location, provider });
             setCreatedToken(res.data.token);
             setRegistrationName(res.data.agent.name || name);
             setRegistrationAgentId(res.data.agent.id);
             setName('');
+            setLocation('');
+            setProvider('');
             await fetchAgents();
         } catch (err: unknown) {
             setError(getApiErrorMessage(err, 'Failed to register agent'));
@@ -119,6 +124,8 @@ export default function AgentsPage() {
             await agentsApi.patch(`/${agent.id}`, {
                 heartbeatIntervalSec: agent.heartbeatIntervalSec,
                 offlineAfterSec: agent.offlineAfterSec,
+                location: agent.location ?? '',
+                provider: agent.provider ?? '',
             });
             await fetchAgents();
         } catch (err: unknown) {
@@ -229,6 +236,28 @@ export default function AgentsPage() {
                                 placeholder="Agent name (e.g. us-east-1)"
                                 required
                             />
+                        </div>
+                        <div className="form-row">
+                            <div className="form-group">
+                                <label htmlFor="agent-location">Location</label>
+                                <input id="agent-location"
+                                    type="text"
+                                    maxLength={120}
+                                    value={location}
+                                    onChange={(e) => setLocation(e.target.value)}
+                                    placeholder="City, country (e.g. Москва, Россия)"
+                                />
+                            </div>
+                            <div className="form-group">
+                                <label htmlFor="agent-provider">Provider</label>
+                                <input id="agent-provider"
+                                    type="text"
+                                    maxLength={120}
+                                    value={provider}
+                                    onChange={(e) => setProvider(e.target.value)}
+                                    placeholder="Hosting provider (e.g. RUVDS)"
+                                />
+                            </div>
                         </div>
                         <div className="form-row">
                             <div className="form-group">
@@ -359,8 +388,12 @@ export default function AgentsPage() {
                                             <strong>{agent.lastSeenIp || 'Unknown IP'}</strong>
                                         </div>
                                         <div className="agent-meta-item">
-                                            <span>Geo</span>
+                                            <span>Location</span>
                                             <strong>{formatAgentLocation(agent)}</strong>
+                                        </div>
+                                        <div className="agent-meta-item">
+                                            <span>Provider</span>
+                                            <strong>{formatAgentProvider(agent)}</strong>
                                         </div>
                                         <div className="agent-meta-item">
                                             <span>Agent version</span>
@@ -373,6 +406,35 @@ export default function AgentsPage() {
                                     </div>
 
                                     <div className="agent-settings-panel">
+                                        <div className="agent-settings-title">Location and provider</div>
+                                        <div className="form-row">
+                                            <div className="form-group">
+                                                <label htmlFor={`agent-${agent.id}-location`}>Location</label>
+                                                <input id={`agent-${agent.id}-location`}
+                                                    type="text"
+                                                    maxLength={120}
+                                                    value={agent.location ?? ''}
+                                                    placeholder="City, country"
+                                                    onChange={(e) => {
+                                                        const v = e.target.value;
+                                                        setAgents((prev) => prev.map((a) => a.id === agent.id ? { ...a, location: v } : a));
+                                                    }}
+                                                />
+                                            </div>
+                                            <div className="form-group">
+                                                <label htmlFor={`agent-${agent.id}-provider`}>Provider</label>
+                                                <input id={`agent-${agent.id}-provider`}
+                                                    type="text"
+                                                    maxLength={120}
+                                                    value={agent.provider ?? ''}
+                                                    placeholder="Hosting provider"
+                                                    onChange={(e) => {
+                                                        const v = e.target.value;
+                                                        setAgents((prev) => prev.map((a) => a.id === agent.id ? { ...a, provider: v } : a));
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
                                         <div className="agent-settings-title">Runtime thresholds</div>
                                         <div className="form-row">
                                             <div className="form-group">

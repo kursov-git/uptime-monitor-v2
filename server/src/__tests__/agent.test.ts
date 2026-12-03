@@ -7,14 +7,6 @@ import { agentSseService } from '../services/agentSse';
 import { hashAgentToken } from '../services/agentAuth';
 import { createAdminToken, resetAuthTestState } from './authTestUtils';
 
-vi.mock('../services/geoip', () => ({
-    resolveAgentGeo: vi.fn(() => ({
-        ip: '203.0.113.10',
-        country: 'RU',
-        city: 'Moscow',
-    })),
-}));
-
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -285,7 +277,7 @@ describe('Agent API (Integration)', () => {
         expect(sslRow?.sslSubject).toBe('example.com');
     });
 
-    it('heartbeat updates status, lastSeen, and connection geo metadata', async () => {
+    it('heartbeat updates status, lastSeen, and the connection address', async () => {
         const token = 'agent-heartbeat-token';
         const oldSeen = new Date(Date.now() - 10 * 60 * 1000);
 
@@ -319,9 +311,8 @@ describe('Agent API (Integration)', () => {
         expect(updated.status).toBe('ONLINE');
         expect(updated.lastSeen.getTime()).toBeGreaterThan(oldSeen.getTime());
         expect(updated.agentVersion).toBe('0.1.0');
-        expect(updated.lastSeenIp).toBe('203.0.113.10');
-        expect(updated.lastSeenCountry).toBe('RU');
-        expect(updated.lastSeenCity).toBe('Moscow');
+        // fastify.inject connects from 127.0.0.1; no geolocation is derived from it.
+        expect(updated.lastSeenIp).toBe('127.0.0.1');
     });
 
     it('serves unassigned (agentId = null) monitors only to BUILTIN_AGENT_ID and accepts its results', async () => {

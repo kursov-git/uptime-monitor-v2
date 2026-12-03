@@ -117,8 +117,10 @@ model Agent {
   offlineAfterSec      Int       @default(90)
   lastSeen             DateTime  @default(now())
   lastSeenIp           String?
-  lastSeenCountry      String?
-  lastSeenCity         String?
+  // Declared by the operator (IP geolocation of rented VPS ranges was wrong
+  // for every agent and was removed on 2026-12-03).
+  location             String?
+  provider             String?
   revokedAt            DateTime?
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt

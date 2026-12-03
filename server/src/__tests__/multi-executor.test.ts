@@ -7,10 +7,6 @@ import { agentSseService } from '../services/agentSse';
 import { hashAgentToken } from '../services/agentAuth';
 import { createAdminToken, resetAuthTestState } from './authTestUtils';
 
-vi.mock('../services/geoip', () => ({
-    resolveAgentGeo: vi.fn(() => ({ ip: '203.0.113.10', country: 'RU', city: 'Moscow' })),
-}));
-
 let app: FastifyInstance;
 let adminToken: string;
 

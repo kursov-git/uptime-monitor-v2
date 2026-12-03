@@ -250,12 +250,17 @@ export interface AgentCreateRequest {
     name: string;
     heartbeatIntervalSec?: number;
     offlineAfterSec?: number;
+    /** Operator-declared; an empty string means "not specified". */
+    location?: string;
+    provider?: string;
 }
 
 export interface AgentUpdateRequest {
     name?: string;
     heartbeatIntervalSec?: number;
     offlineAfterSec?: number;
+    location?: string;
+    provider?: string;
 }
 
 export interface AgentTokenResponse {

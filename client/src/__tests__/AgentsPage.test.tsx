@@ -27,8 +27,8 @@ describe('AgentsPage', () => {
                 offlineAfterSec: 90,
                 lastSeen: '2026-03-12T18:00:00.000Z',
                 lastSeenIp: '203.0.113.10',
-                lastSeenCountry: 'RU',
-                lastSeenCity: 'Moscow',
+                location: 'Москва, Россия',
+                provider: 'Selectel',
                 revokedAt: null,
                 createdAt: '2026-03-12T17:00:00.000Z',
                 updatedAt: '2026-03-12T18:00:00.000Z',
@@ -45,8 +45,8 @@ describe('AgentsPage', () => {
                 offlineAfterSec: 90,
                 lastSeen: '2026-03-12T18:02:00.000Z',
                 lastSeenIp: '203.0.113.11',
-                lastSeenCountry: 'RU',
-                lastSeenCity: "Kazan'",
+                location: 'Казань, Россия',
+                provider: null,
                 revokedAt: null,
                 createdAt: '2026-03-12T17:02:00.000Z',
                 updatedAt: '2026-03-12T18:02:00.000Z',
@@ -63,8 +63,8 @@ describe('AgentsPage', () => {
                 offlineAfterSec: 90,
                 lastSeen: '2026-03-12T17:30:00.000Z',
                 lastSeenIp: '203.0.113.12',
-                lastSeenCountry: 'DE',
-                lastSeenCity: null,
+                location: null,
+                provider: null,
                 revokedAt: null,
                 createdAt: '2026-03-12T17:03:00.000Z',
                 updatedAt: '2026-03-12T18:03:00.000Z',
@@ -91,8 +91,10 @@ describe('AgentsPage', () => {
         expect(screen.getByText('OFFLINE')).toBeInTheDocument();
         expect(screen.getByText('Update needed')).toBeInTheDocument();
         expect(screen.getByText('203.0.113.10')).toBeInTheDocument();
-        expect(screen.getByText(/Россия, Москва|Russia, Москва|Россия, Moscow|Russia, Moscow/)).toBeInTheDocument();
-        expect(screen.getByText(/Россия, Казань|Russia, Казань/)).toBeInTheDocument();
+        expect(screen.getByText('Москва, Россия')).toBeInTheDocument();
+        expect(screen.getByText('Selectel')).toBeInTheDocument();
+        expect(screen.getByText('Казань, Россия')).toBeInTheDocument();
+        expect(screen.queryByText('Geo')).not.toBeInTheDocument();
         const headings = screen.getAllByText(/cloudruvm1|ruvdsekb|euwest-old/).map((entry) => entry.textContent);
         expect(headings[0]).toBe('euwest-old');
     });
@@ -109,8 +111,8 @@ describe('AgentsPage', () => {
                 offlineAfterSec: 90,
                 lastSeen: '2026-12-02T12:00:00.000Z',
                 lastSeenIp: null,
-                lastSeenCountry: null,
-                lastSeenCity: null,
+                location: null,
+                provider: null,
                 revokedAt: null,
                 createdAt: '2026-12-02T12:00:00.000Z',
                 updatedAt: '2026-12-02T12:00:00.000Z',

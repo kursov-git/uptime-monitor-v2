@@ -93,6 +93,40 @@ describe('Agents API (Integration)', () => {
         expect(actions).toContain('AGENT_REVOKED');
     });
 
+    it('stores the operator-declared location and provider, and clears them with an empty string', async () => {
+        const token = await createAdminToken();
+        const createRes = await app.inject({
+            method: 'POST',
+            url: '/api/agents',
+            headers: { Authorization: `Bearer ${token}` },
+            payload: { name: 'ruvdsekb', location: ' Екатеринбург, Россия ', provider: 'RUVDS' },
+        });
+        expect(createRes.statusCode).toBe(201);
+        const created = JSON.parse(createRes.body).agent;
+        expect(created).toMatchObject({ location: 'Екатеринбург, Россия', provider: 'RUVDS' });
+        expect(created).not.toHaveProperty('lastSeenCountry');
+
+        const patchRes = await app.inject({
+            method: 'PATCH',
+            url: `/api/agents/${created.id}`,
+            headers: { Authorization: `Bearer ${token}` },
+            payload: { location: 'Москва, Россия', provider: '' },
+        });
+        expect(patchRes.statusCode).toBe(200);
+        expect(JSON.parse(patchRes.body)).toMatchObject({ location: 'Москва, Россия', provider: null });
+
+        const tooLong = await app.inject({
+            method: 'PATCH',
+            url: `/api/agents/${created.id}`,
+            headers: { Authorization: `Bearer ${token}` },
+            payload: { provider: 'x'.repeat(121) },
+        });
+        expect(tooLong.statusCode).toBe(400);
+
+        const listRes = await app.inject({ method: 'GET', url: '/api/agents', headers: { Authorization: `Bearer ${token}` } });
+        expect(JSON.parse(listRes.body)[0]).toMatchObject({ location: 'Москва, Россия', provider: null });
+    });
+
     it('deletes an unassigned agent and preserves historical results via set-null', async () => {
         const token = await createAdminToken();
 

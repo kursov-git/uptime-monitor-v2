@@ -5,6 +5,7 @@ import {
     buildAgentInstallScript,
     buildAgentSystemdSnippet,
     formatAgentLocation,
+    formatAgentProvider,
     getAgentAttentionFlags,
     getAgentVersionLabel,
     sortAgentsForAttention,
@@ -23,8 +24,8 @@ function agent(overrides: Partial<Agent> = {}): Agent {
         offlineAfterSec: 90,
         lastSeen: '2026-03-12T18:00:00.000Z',
         lastSeenIp: '203.0.113.10',
-        lastSeenCountry: 'RU',
-        lastSeenCity: 'Moscow',
+        location: 'Москва, Россия',
+        provider: 'Selectel',
         revokedAt: null,
         createdAt: '2026-03-12T17:00:00.000Z',
         updatedAt: '2026-03-12T18:00:00.000Z',
@@ -72,15 +73,13 @@ describe('agentsView helpers', () => {
         expect(getAgentVersionLabel(null)).toBe('unknown');
     });
 
-    it('formats geo metadata for known and unknown agent locations', () => {
-        expect(formatAgentLocation(agent({
-            lastSeenCountry: 'RU',
-            lastSeenCity: "Kazan'",
-        }))).toMatch(/Россия, Казань|Russia, Казань/);
-        expect(formatAgentLocation(agent({
-            lastSeenCountry: null,
-            lastSeenCity: null,
-        }))).toBe('Unknown location');
+    it('shows the operator-declared location and provider, or "Not specified"', () => {
+        const declared = agent({ location: 'Казань, Россия', provider: 'Selectel' });
+        expect(formatAgentLocation(declared)).toBe('Казань, Россия');
+        expect(formatAgentProvider(declared)).toBe('Selectel');
+        const empty = agent({ location: null, provider: null });
+        expect(formatAgentLocation(empty)).toBe('Not specified');
+        expect(formatAgentProvider(empty)).toBe('Not specified');
     });
 
     it('keeps the client agent version in sync with packages/shared and the Rust crate', () => {

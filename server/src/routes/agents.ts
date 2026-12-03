@@ -8,16 +8,24 @@ import { logAction } from '../services/auditService';
 import { isBuiltinAgentId } from '../lib/builtinAgent';
 import { serverEnv } from '../lib/env';
 
+// Where the agent runs and who hosts it, as declared by the operator; an
+// empty string clears the value.
+const declaredText = z.string().trim().max(120).transform((value) => value || null).nullable().optional();
+
 const createSchema = z.object({
     name: z.string().min(2).max(128),
     heartbeatIntervalSec: z.number().int().min(5).max(600).optional(),
     offlineAfterSec: z.number().int().min(10).max(3600).optional(),
+    location: declaredText,
+    provider: declaredText,
 });
 
 const updateSchema = z.object({
     name: z.string().min(2).max(128).optional(),
     heartbeatIntervalSec: z.number().int().min(5).max(600).optional(),
     offlineAfterSec: z.number().int().min(10).max(3600).optional(),
+    location: declaredText,
+    provider: declaredText,
 });
 
 function generateAgentToken(): string {
@@ -43,8 +51,8 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                     offlineAfterSec: true,
                     lastSeen: true,
                     lastSeenIp: true,
-                    lastSeenCountry: true,
-                    lastSeenCity: true,
+                    location: true,
+                    provider: true,
                     revokedAt: true,
                     createdAt: true,
                     updatedAt: true,
@@ -90,6 +98,8 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 tokenHash,
                 heartbeatIntervalSec: parse.data.heartbeatIntervalSec ?? 30,
                 offlineAfterSec: parse.data.offlineAfterSec ?? 90,
+                location: parse.data.location ?? null,
+                provider: parse.data.provider ?? null,
                 // Not ONLINE until its first heartbeat: the schema default
                 // (ONLINE) made a never-installed agent look connected and then
                 // raised an AGENT_OFFLINE alert 90 s after registration.
@@ -104,8 +114,8 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 offlineAfterSec: true,
                 lastSeen: true,
                 lastSeenIp: true,
-                lastSeenCountry: true,
-                lastSeenCity: true,
+                location: true,
+                provider: true,
                 revokedAt: true,
                 createdAt: true,
                 updatedAt: true,
@@ -146,8 +156,8 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 offlineAfterSec: true,
                 lastSeen: true,
                 lastSeenIp: true,
-                lastSeenCountry: true,
-                lastSeenCity: true,
+                location: true,
+                provider: true,
                 revokedAt: true,
                 createdAt: true,
                 updatedAt: true,

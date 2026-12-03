@@ -394,7 +394,9 @@ Endpoint:
 - `POST /api/agent/heartbeat`
 
 Behavior:
-- updates `lastSeen`
+- updates `lastSeen` and `lastSeenIp` (the connecting address; no
+  geolocation is derived from it since 2026-12-03 — `geoip-lite` placed every
+  rented VPS range in the wrong country)
 - sets `status=ONLINE`
 - persists `agentVersion` when provided
 - returns `heartbeatIntervalSec`

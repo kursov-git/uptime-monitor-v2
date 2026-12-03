@@ -4,15 +4,6 @@ import type { Agent } from '../api';
 // bundle cannot import the value); asserted by agentsView.test.ts.
 export const CURRENT_AGENT_VERSION = '1.1.0';
 
-const GEO_CITY_LABELS: Record<string, string> = {
-    "Kazan'": 'Казань',
-    Moscow: 'Москва',
-    'Saint Petersburg': 'Санкт-Петербург',
-    Yekaterinburg: 'Екатеринбург',
-    Novosibirsk: 'Новосибирск',
-    'Nizhniy Novgorod': 'Нижний Новгород',
-    'Yuzhno-Sakhalinsk': 'Южно-Сахалинск',
-};
 
 export interface AgentAttentionFlags {
     isOnline: boolean;
@@ -41,20 +32,13 @@ export function getAgentVersionLabel(version: string | null): string {
     return version || CURRENT_AGENT_VERSION;
 }
 
-export function formatAgentCity(city: string | null): string | null {
-    if (!city) {
-        return null;
-    }
-
-    return GEO_CITY_LABELS[city] || city.replace(/'+/g, '').trim() || null;
+/** Operator-declared location and provider; "Not specified" when neither is set. */
+export function formatAgentLocation(agent: Pick<Agent, 'location' | 'provider'>): string {
+    return agent.location || 'Not specified';
 }
 
-export function formatAgentLocation(agent: Agent): string {
-    const countryName = agent.lastSeenCountry
-        ? new Intl.DisplayNames(['ru', 'en'], { type: 'region' }).of(agent.lastSeenCountry) || agent.lastSeenCountry
-        : null;
-    const parts = [countryName, formatAgentCity(agent.lastSeenCity)].filter(Boolean);
-    return parts.length > 0 ? parts.join(', ') : 'Unknown location';
+export function formatAgentProvider(agent: Pick<Agent, 'location' | 'provider'>): string {
+    return agent.provider || 'Not specified';
 }
 
 export function getAgentAttentionFlags(agent: Agent): AgentAttentionFlags {

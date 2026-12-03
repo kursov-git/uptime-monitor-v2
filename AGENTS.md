@@ -284,6 +284,7 @@ The UI and API now distinguish between these operations.
   - creates agent record with `status=OFFLINE` (ONLINE after the first heartbeat)
   - returns one-time token
   - does not deploy anything to a host
+  - optional `location` and `provider` are declared by the operator (also editable later); there is no IP geolocation
 - Rotate token:
   - invalidates current token
   - returns a new one-time token

@@ -9,7 +9,7 @@ import { persistAgentResults } from '../services/agentResults';
 import { serverEnv } from '../lib/env';
 import { FlappingService } from '../services/flapping';
 import { enqueueNotification } from '../services/notifications';
-import { resolveAgentGeo } from '../services/geoip';
+import { normalizeClientIp } from '../lib/clientIp';
 import { buildAgentOnlineMessage } from '../services/notificationMessages';
 import { MONITOR_ALERT_SELECT, MONITOR_CHECK_SELECT } from '../lib/monitorSelect';
 import { logger } from '../lib/logger';
@@ -247,7 +247,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
         const agent = request.agent!;
         const reportedVersion = parse.data.agentVersion?.trim() || null;
         const recoveredAt = new Date();
-        const geo = resolveAgentGeo(request.ip);
+        const clientIp = normalizeClientIp(request.ip);
         const currentAgent = await prisma.agent.findUnique({
             where: { id: agent.id },
             select: {
@@ -271,9 +271,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                 data: {
                     ...(reportedVersion ? { agentVersion: reportedVersion } : {}),
                     lastSeen: recoveredAt,
-                    lastSeenIp: geo.ip,
-                    lastSeenCountry: geo.country,
-                    lastSeenCity: geo.city,
+                    lastSeenIp: clientIp,
                     status: 'ONLINE',
                 },
                 select: {
