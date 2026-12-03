@@ -6,6 +6,44 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-03
 
+### Agents: declared location and provider, IP geolocation removed (`main@17618dd`)
+
+Host:
+- `uptime-main`
+
+Why:
+- `geoip-lite` put all three agents in the wrong country (Moscow and
+  Yekaterinburg as US, the Netherlands as CN: rented VPS ranges resolve to
+  the original allocation); owner decision: the operator declares location
+  and provider
+
+Changes (owner go-ahead):
+- DB backup `/data/backups/uptime-20261203T144451Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261203-pre-agentloc.tgz`; images tagged
+  `uptime-monitor-{server,migrate,retention,agent-offline-monitor,notifier,client}:pre-20261203-agentloc`
+- rsync of the 17 changed non-doc files (host matched `cf5598b`),
+  `server/src/services/geoip.ts` removed on the host; built six images
+- migration `20261203143338_agent_declared_location` (plain `ALTER TABLE`:
+  add `location`, `provider`, drop `lastSeenCountry`, `lastSeenCity`) first
+  on a copy of the backup: applied, status up to date, references to agents
+  unchanged (results, extra executors, agent states, monitors),
+  `foreign_key_check` empty, `integrity_check` ok; copy removed
+- 14:49:20-14:50:08 safe order, API listening 14:49:38, client recreated
+- declared by script (audit `AGENT_UPDATED`, no user): `uptime-main` Москва,
+  Россия / rdp-onedash; `ruvdsekb` Екатеринбург, Россия / RUVDS; `retzor-nl`
+  Нидерланды / Retzor
+
+Verified 14:51 UTC:
+- all three agents ONLINE and reporting (`retzor-nl`, 60 s monitors, resumed
+  at 14:51:11), smoke check 200/200, no error-level logs, new client bundle
+  served
+
+Rollback:
+- retag `uptime-monitor-*:pre-20261203-agentloc` as `:latest`, extract the
+  source tarball, safe order without `--build`; the old code would need
+  `lastSeenCountry`/`lastSeenCity` back: restore the DB backup or add the two
+  nullable columns by hand before starting it
+
 ### Monitor History chart: one line per executor (`main@9d2b6ca`, client only)
 
 Host:

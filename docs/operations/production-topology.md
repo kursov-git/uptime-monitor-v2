@@ -226,9 +226,12 @@ Rollback:
 ## Current Expected Agent Inventory
 
 Expected live agents in the control plane:
-- `uptime-main` (control-plane local agent via `systemd`, `BUILTIN_AGENT_ID`)
-- `ruvdsekb`
-- `retzor-nl` (since 2026-12-01)
+- `uptime-main` (control-plane local agent via `systemd`, `BUILTIN_AGENT_ID`) — Москва, Россия / rdp-onedash
+- `ruvdsekb` — Екатеринбург, Россия / RUVDS
+- `retzor-nl` (since 2026-12-01) — Нидерланды / Retzor
+
+Location and provider are declared by the operator on the agent record
+(agents page); there is no IP geolocation since 2026-12-03.
 
 Retired (revoked, not to be reconnected):
 - `cloudruvm1` (2026-11-19)
