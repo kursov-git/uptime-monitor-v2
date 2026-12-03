@@ -6,6 +6,52 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-03
 
+### Monitors with several executors (`main@da2250f`, PI-35); `alutech-group.com` from Moscow and Yekaterinburg
+
+Host:
+- `uptime-main`
+
+Why:
+- owner decision: check work sites from two Russian points and alert only
+  when both fail (`docs/architecture/system-overview.md`, "Monitors With
+  Several Executors")
+
+Changes (owner go-ahead, executed by Claude from PI):
+- DB backup `/data/backups/uptime-20261203T134738Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261203-pre-pi35.tgz`; images tagged
+  `uptime-monitor-{server,migrate,retention,agent-offline-monitor,notifier,client}:pre-20261203-pi35`
+- rsync of the 27 non-doc files of `da2250f` (host matched `9b03292`,
+  checksum dry run); built server, migrate, retention, agent-offline-monitor,
+  notifier, client
+- migration `20261203125858_multi_executor_monitors` (one column, two tables)
+  first applied to a copy of the backup in a throwaway `migrate` container:
+  applied, `migrate status` up to date, 6 monitors / 91 430 results intact,
+  `PRAGMA integrity_check` ok; copy removed
+- 13:52:06-13:52:52 safe order; migration applied on the live DB, API
+  listening 13:52:23; `client` recreated 13:52:52 (nginx), agents lost the
+  connection twice for a few seconds and delivered their queued results
+- `ruvdsekb` came back 13:53 after the owner paid the month (host booted,
+  agent ONLINE, `alutech-group.com` up)
+- 13:54 `alutech-group.com`: primary executor `ruvdsekb` -> control plane
+  (`agentId = null`, agent `uptime-main`), extra executor `ruvdsekb`; done by
+  a script in the API container (audit `UPDATE_MONITOR`, no user); the local
+  agent restarted to load it (`Loaded 3 jobs`)
+
+Verified 13:54 UTC:
+- `alutech-group.com` gets results from both `uptime-main` and `ruvdsekb`,
+  `isUpOverall` set on every new result, a `MonitorAgentState` row per
+  executor, no notifications; all other monitors keep reporting
+- smoke check 200/200, `localAgent` ONLINE, four roles present and fresh, no
+  error-level logs
+
+Rollback:
+- monitor only: in the UI uncheck "Also check from ruvdsekb" (or delete the
+  `MonitorExtraAgent` row and restart the agents)
+- code: retag `uptime-monitor-*:pre-20261203-pi35` as `:latest`, extract the
+  source tarball, safe order without `--build`; the added column and tables
+  are ignored by the old code (drop them only together with a
+  `migrate resolve`, or restore the DB backup)
+
 ### Builtin worker and TS checker removed (`main@edd443a`, PI-34 Stage 2)
 
 Host:

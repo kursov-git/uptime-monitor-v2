@@ -109,7 +109,8 @@ Observed production configuration (2026-05-14):
 - `BUILTIN_AGENT_ID=99079aa7-184e-4c33-9e22-359cca281e2f` (agent `uptime-main`, since 2026-12-03)
 - `DATABASE_URL=file:/data/uptime.db`
 - retention configured to 5 days (not the schema default of 30)
-- 2 control-plane monitors (`agentId = null`, run by agent `uptime-main`): `auth.alutech24.com`, `auth.alutech24.by`
+- 3 control-plane monitors (`agentId = null`, primary executor agent `uptime-main`): `auth.alutech24.com`, `auth.alutech24.by`, `alutech-group.com`
+- `alutech-group.com` also has the extra executor `ruvdsekb` (since 2026-12-03, PI-35): DOWN only when it fails from both Moscow and Yekaterinburg
 
 Edge hardening capabilities now available in the `client` nginx container:
 - `ADMIN_ALLOWLIST` for browser UI and non-agent `/api/*`
@@ -155,6 +156,10 @@ not to be reconnected. Its only assigned monitor, `stat.alutech24.com`, is
 inactive. The Pi SSH alias was removed.
 
 ### Agent Host: `ruvdsekb`
+
+Billing: paid monthly by the owner; on 2026-12-03 an unpaid month suspended
+the host (agent OFFLINE 07:54-13:53 UTC, `alutech-group.com` unchecked), and
+the owner renewed it for one month to keep a second Russian vantage point.
 
 Operator alias:
 - `ruvdsekb`
