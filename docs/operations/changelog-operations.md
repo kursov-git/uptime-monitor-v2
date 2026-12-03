@@ -6,6 +6,65 @@ It is chronological history, not the current topology source; use `docs/operatio
 
 ## 2026-12-03
 
+### Control-plane checks moved from the builtin worker to a local Rust agent (`main@a8b0bca`, PI-34 Stage 1)
+
+Host:
+- `uptime-main`
+
+Why:
+- owner decision: one check implementation (Rust); the TS checker stays only
+  until Stage 2 deletes it after a 24 h soak
+
+Changes (owner go-ahead, executed by Claude from PI):
+- DB backup `/data/backups/uptime-20261203T110248Z.db`; source backup
+  `/root/backups/uptime-monitor-src-20261203-pre-pi34.tgz`; `.env` copy
+  `/root/backups/uptime-monitor.env.pre-pi34-20261203`; images tagged
+  `uptime-monitor-{server,worker,migrate,retention,agent-offline-monitor,notifier,client}:pre-20261203-pi34`
+- rsync of the 29 non-doc files of `4e30a33` and `a8b0bca` (host files matched
+  `68f05d8` beforehand, checksum dry run) plus
+  `deployment/agent/uptime-agent-rs.service`; build of server, migrate,
+  retention, agent-offline-monitor, notifier, client
+- 11:07 new images rolled in the safe order with `BUILTIN_AGENT_ID` unset;
+  API restart 11:07:15-11:07:32
+- agent record `uptime-main` (`99079aa7-184e-4c33-9e22-359cca281e2f`) created by
+  a script in the API container with the route's token scheme (audit
+  `AGENT_CREATED`, no user); the token went straight into
+  `/etc/uptime-agent-rs.env` (0600) and was not printed; `uptime-agent-rs`
+  1.1.0 installed with `scripts/install-agent.sh` (`ALLOW_PRIVATE_MONITOR_TARGETS=false`,
+  `ENCRYPTION_KEY_1` = `ENCRYPTION_KEY`); `Loaded 0 jobs`, ONLINE from
+  `144.31.61.49`
+- 11:19:38 worker container stopped and removed, `BUILTIN_AGENT_ID` appended
+  to `.env`, `server` recreated, background roles `up -d --no-deps`, agent
+  restarted; 11:20:03 `Loaded 2 jobs`
+
+Gaps in control-plane checks (2 monitors with `agentId = null`):
+- 11:07:15-11:11:18: `docker compose start worker` also started `migrate`,
+  which failed on the locked SQLite ("still locked after 20 attempts"), so the
+  worker stayed down until `docker start uptime-server-worker` (runbook now warns)
+- 11:19:38-11:20:03: planned switch gap; the first agent restart hit the API
+  before it was healthy and exited 1, systemd restarted it 5 s later
+
+Verified 11:22 UTC:
+- both `agentId = null` monitors get results only from `uptime-main` (no
+  duplicates); average interval of the 10 s monitor 9.9 s (worker before: 10.0 s),
+  spread 3.3-15.9 s (worker: 6.1-13.9 s) — watch during the soak
+- `/health/runtime`: `localAgent` ONLINE 1.1.0; `cluster.worker` absent, the
+  other four roles present and fresh; smoke check: `/status`, `/api/public/status`
+  200; no error-level logs in api, retention, agent-offline-monitor, notifier
+- agent: `NRestarts=1` (the start above), ~1.9 MB memory
+
+Not verified yet:
+- 24 h soak; a live DOWN/UP and an AGENT_OFFLINE/ONLINE notification for the
+  local agent
+
+Rollback (until Stage 2):
+- `systemctl stop uptime-agent-rs`; remove the `BUILTIN_AGENT_ID` lines from
+  `/root/uptime-monitor/.env` (or restore the `.env` copy above); stop
+  retention, agent-offline-monitor, notifier; `up -d server`; `up -d --no-deps`
+  them; `docker compose -f docker-compose.split.yml --profile legacy-worker up -d --no-deps worker`
+- full: retag `uptime-monitor-*:pre-20261203-pi34` as `:latest`, extract the
+  source tarball, same safe order without `--build`
+
 ### Cleanup of the 2026-12-02 rollback points on `uptime-main`
 
 Removed (owner request; the stack ran ~12 h on `main@9397450` without errors):

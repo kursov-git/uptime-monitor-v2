@@ -62,3 +62,14 @@ sudo docker compose -f docker-compose.split.yml --profile legacy-worker up -d --
 - Verify 24h soak results (all former builtin monitors receiving results at expected interval, zero duplicates) and live notifications + `uptime-main` offline/online alert.
 - Delete `server/src/worker.ts`, `worker` role from `SERVER_ROLES` / `runtimeClusterStatus.ts` / `/health/runtime` / `docker-compose.split.yml`, `packages/checker`, `apps/agent-rs/tests/ts_differential.rs`, and `apps/agent-rs/tests/ts-oracle/`.
 - Evaluate and record whether `jsjson.rs` / `jsfmt.rs` stay (for existing monitor regex/JSON/env behavior compatibility) or can be simplified without changing behavior.
+
+## Rollout Done (2026-12-03, Claude from PI, owner go-ahead)
+
+Steps 1-8 above ran 11:02-11:22 UTC on `main@a8b0bca`; agent record `uptime-main`
+= `99079aa7-184e-4c33-9e22-359cca281e2f`, created by a script in the API
+container (owner chose this over UI registration; token written only to
+`/etc/uptime-agent-rs.env`). Backups, gaps, verification and rollback:
+`docs/operations/changelog-operations.md`, entry of 2026-12-03. Deviations from
+the procedure: the worker was briefly stopped for the step-2 API restart (safe
+order) and `docker compose start worker` left it down 4 min (migrate on a
+locked DB); runbook updated. Soak window: 2026-12-03 11:20 to 2026-12-04 11:20 UTC.

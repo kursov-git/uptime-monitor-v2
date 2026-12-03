@@ -222,7 +222,12 @@ Rollout order on `uptime-main`:
 4. Stop and remove the legacy worker container: `docker compose -f docker-compose.split.yml stop worker && docker compose -f docker-compose.split.yml rm -f worker`.
    (From this step through step 6, no executor runs `agentId = null` monitors; this brief check gap — roughly the duration of steps 4–6 — is the deliberate trade-off to prevent double checks, so execute steps 4–6 back-to-back.)
 5. Set `BUILTIN_AGENT_ID=<local-agent-uuid>` in `/root/uptime-monitor/.env` and recreate `server` and `agent-offline-monitor` (`docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor`).
-6. Restart `uptime-agent-rs` (`systemctl restart uptime-agent-rs`) so it immediately runs `bootstrap_jobs()` and loads the `agentId = null` monitors; verify `journalctl -u uptime-agent-rs` shows `Loaded N jobs` and `/health/runtime` shows `localAgent.status === "ONLINE"`.
+6. Wait until `server` is healthy (`docker compose -f docker-compose.split.yml ps server`), then restart `uptime-agent-rs` (`systemctl restart uptime-agent-rs`) so it immediately runs `bootstrap_jobs()` and loads the `agentId = null` monitors; verify `journalctl -u uptime-agent-rs` shows `Loaded N jobs` and `/health/runtime` shows `localAgent.status === "ONLINE"`.
+
+Observed in the 2026-12-03 rollout:
+- a restart before `server` is healthy makes the agent's initial `GET /api/agent/jobs` fail (`invalid JSON response`); the agent exits 1 and systemd restarts it after 5 s (`RestartSec`), so the cost is one restart, not an outage
+- the first heartbeat arrives ~30 s after the agent starts: until then a freshly registered agent stays `OFFLINE` in the DB even though `Loaded 0 jobs` is logged
+- do not bring the legacy worker back with `docker compose start worker`: it also starts the one-shot `migrate`, which fails on the locked SQLite while `server` runs and leaves `worker` stopped; use `docker start uptime-server-worker` for a container that exists, or the `up -d --no-deps` rollback below
 
 Pre-soak rollback:
 ```bash

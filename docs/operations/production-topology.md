@@ -57,8 +57,8 @@ Compose project location:
 - `claudeops` home directory is intentionally clean; the compose project lives under `/root/`
 
 Services expected there:
-- `uptime-server-api` (with `BUILTIN_AGENT_ID` set to the local `uptime-main` agent UUID once switched)
-- `uptime-server-worker` — legacy builtin worker (`profiles: ["legacy-worker"]`); stopped and removed once the local `uptime-agent-rs` takes over, kept in compose only for pre-soak rollback until Stage 2 cleanup
+- `uptime-server-api` (`BUILTIN_AGENT_ID` = UUID of the agent record `uptime-main`, `99079aa7-184e-4c33-9e22-359cca281e2f`, since 2026-12-03 11:19 UTC)
+- no `uptime-server-worker` container since 2026-12-03 11:19 UTC: the legacy builtin worker stays in compose under `profiles: ["legacy-worker"]` only for pre-soak rollback until Stage 2 cleanup (PI-34)
 - `uptime-server-retention`
 - `uptime-server-agent-offline` (with `BUILTIN_AGENT_ID` matching `server`)
 - `uptime-server-notifier` (since 2026-12-02, PI-33: sends queued Telegram/Zulip notifications)
@@ -67,9 +67,9 @@ Services expected there:
 - `certbot`
 
 Host-level local agent on `uptime-main` (PI-34, chosen over a compose service per `docs/operations/agent-deployment-kit.md`):
-- `uptime-agent-rs.service` (`systemd`, `DynamicUser`, `/usr/local/bin/uptime-agent-rs`, `/etc/uptime-agent-rs.env` `0600`)
+- `uptime-agent-rs.service` (`systemd`, `DynamicUser`, `/usr/local/bin/uptime-agent-rs` 1.1.0, `/etc/uptime-agent-rs.env` `0600 root:root`), live since 2026-12-03; agent record `uptime-main`
 - `MAIN_SERVER_URL=https://ping-agent.ru`, `ALLOW_PRIVATE_MONITOR_TARGETS=false` (matching server), `ENCRYPTION_KEY_1` matching control-plane `ENCRYPTION_KEY`
-- T049 (`AGENT_ALLOWLIST`): when enabled on `client` nginx, include the source IP seen from `uptime-main` to `https://ping-agent.ru` (`144.31.61.49` and/or compose bridge gateway/subnet verified in `uptime-client` logs) alongside remote agent IPs
+- T049 (`AGENT_ALLOWLIST`): when enabled on `client` nginx, include the source IP seen from `uptime-main` to `https://ping-agent.ru` (observed 2026-12-03 in `uptime-client` logs: `144.31.61.49`, the host's public address) alongside remote agent IPs
 
 Docker volumes (production):
 - `uptime-monitor_db-data` — SQLite database
