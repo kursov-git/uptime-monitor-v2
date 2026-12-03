@@ -38,6 +38,13 @@ Verified 11:53 UTC:
   `localAgent` ONLINE 1.1.0; api, retention, agentOfflineMonitor, notifier
   present and fresh; smoke check 200/200; no error-level logs
 
+Live alert check 12:17-12:19 UTC (owner go-ahead): `uptime-agent-rs` stopped
+12:17:26; marked OFFLINE and `AGENT_OFFLINE` queued 12:18:38 (last heartbeat
+12:17:06 + 90 s threshold), sent to Telegram 12:18:39 on the first attempt;
+started 12:18:50 (`Loaded 2 jobs`), `AGENT_ONLINE` queued 12:19:20 and sent
+12:19:21. Both texts show "Assigned monitors: 2" (the unassigned monitors
+counted for `BUILTIN_AGENT_ID`). Control-plane checks paused 12:17:26-12:18:50.
+
 Rollback:
 - to Stage 1 (worker code present, not running): retag
   `uptime-monitor-*:pre-20261203-pi34-stage2` as `:latest`, extract the
