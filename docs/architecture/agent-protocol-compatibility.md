@@ -90,3 +90,12 @@ Therefore:
 - the protocol must evolve conservatively
 - additive change is the safe default
 - breaking changes must be rare and explicit
+
+## Monitors With Several Executors (2026-12-03)
+
+A monitor may now be served to several agents (`MonitorExtraAgent`, PI-35).
+The wire contract did not change: each agent still receives the monitor in
+`GET /api/agent/jobs` and its own `monitor.upsert` / `monitor.delete` events,
+and posts results with its own idempotency keys. Combining results of
+different agents is purely server-side (`server/src/services/multiExecutor.ts`),
+so agents of any released version work unchanged.

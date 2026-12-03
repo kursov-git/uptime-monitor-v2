@@ -79,4 +79,30 @@ describe('MonitorCard', () => {
         expect(screen.getByText('Control Plane')).toBeInTheDocument();
         expect(screen.queryByText('Builtin Worker')).not.toBeInTheDocument();
     });
+
+    it('lists every executor and shows UP when only one location failed', () => {
+        const base = createMonitor();
+        const monitor: Monitor = {
+            ...base,
+            agentId: 'a-msk',
+            agentName: 'msk',
+            extraAgents: [{ id: 'a-ekb', name: 'ekb' }],
+            lastCheck: { ...base.lastCheck!, isUp: false, error: 'timeout', isUpOverall: true },
+        };
+
+        render(
+            <MonitorCard
+                monitor={monitor}
+                isAdmin={false}
+                onEdit={vi.fn()}
+                onDelete={vi.fn()}
+                onToggle={vi.fn()}
+                onTogglePublic={vi.fn()}
+                onHistory={vi.fn()}
+            />
+        );
+
+        expect(screen.getByText('msk + ekb')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'Up' })).toBeInTheDocument();
+    });
 });

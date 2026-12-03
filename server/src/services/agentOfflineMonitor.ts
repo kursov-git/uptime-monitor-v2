@@ -57,6 +57,7 @@ export class AgentOfflineMonitorService {
                     _count: {
                         select: {
                             monitors: true,
+                            extraMonitors: true,
                         },
                     },
                 },
@@ -110,7 +111,7 @@ export class AgentOfflineMonitorService {
             name: string;
             lastSeen: Date;
             offlineAfterSec: number;
-            _count: { monitors: number };
+            _count: { monitors: number; extraMonitors: number };
         }>
     ): Promise<void> {
         const settings = await tx.notificationSettings.findFirst();
@@ -124,7 +125,9 @@ export class AgentOfflineMonitorService {
             : 0;
 
         for (const agent of agents) {
-            const monitorsCount = agent._count.monitors + (isBuiltinAgentId(agent.id) ? unassignedCount : 0);
+            const monitorsCount = agent._count.monitors
+                + agent._count.extraMonitors
+                + (isBuiltinAgentId(agent.id) ? unassignedCount : 0);
             await enqueueNotification(tx, {
                 scope: 'SYSTEM',
                 monitorId: null,

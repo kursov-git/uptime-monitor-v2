@@ -101,7 +101,16 @@ function getPublicMonitorStatus(monitor: Pick<PublicMonitorWithLatest, 'isActive
         return 'unknown';
     }
 
-    return lastCheck.isUp ? 'up' : 'down';
+    return isUpOverall(lastCheck) ? 'up' : 'down';
+}
+
+/**
+ * Monitor-level availability of a result: for a monitor with several
+ * executors a failure seen from one location only is not downtime
+ * (services/multiExecutor.ts); otherwise the result's own `isUp`.
+ */
+function isUpOverall(result: { isUp: boolean; isUpOverall: boolean | null }): boolean {
+    return result.isUpOverall ?? result.isUp;
 }
 
 function serializeLastCheck(result: PublicMonitorWithLatest['checkResults'][number] | undefined): CheckResult | null {
@@ -109,14 +118,16 @@ function serializeLastCheck(result: PublicMonitorWithLatest['checkResults'][numb
         return null;
     }
 
+    // The public page shows the monitor-level answer, not one location's view.
+    const up = isUpOverall(result);
     return {
         id: result.id,
         monitorId: result.monitorId,
         timestamp: result.timestamp.toISOString(),
-        isUp: result.isUp,
+        isUp: up,
         responseTimeMs: result.responseTimeMs,
         statusCode: result.statusCode,
-        error: result.error,
+        error: up && !result.isUp ? null : result.error,
         sslExpiresAt: result.sslExpiresAt ? result.sslExpiresAt.toISOString() : null,
         sslDaysRemaining: result.sslDaysRemaining,
         sslIssuer: result.sslIssuer,
@@ -138,7 +149,7 @@ async function fetchAggregatedPublicHistory(
             "monitorId" AS monitorId,
             CAST("timestamp" / ${HOUR_MS} AS INTEGER) * ${HOUR_MS} AS bucketStartMs,
             COUNT(*) AS totalChecks,
-            SUM(CASE WHEN "isUp" = 1 THEN 1 ELSE 0 END) AS upChecks,
+            SUM(CASE WHEN COALESCE("isUpOverall", "isUp") = 1 THEN 1 ELSE 0 END) AS upChecks,
             SUM("responseTimeMs") AS responseTimeTotalMs
         FROM "CheckResult"
         WHERE "monitorId" IN (${Prisma.join(monitorIds)}) AND "timestamp" >= ${seriesStartMs}

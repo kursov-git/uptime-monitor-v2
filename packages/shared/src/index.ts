@@ -57,6 +57,18 @@ export interface CheckResult {
     sslDaysRemaining?: number | null;
     sslIssuer?: string | null;
     sslSubject?: string | null;
+    /** Executor that produced the result (null: legacy builtin worker). */
+    agentId?: string | null;
+    /**
+     * Monitor-level availability at this result for a monitor with several
+     * executors (down only when every live executor failed); null otherwise.
+     */
+    isUpOverall?: boolean | null;
+}
+
+export interface MonitorExecutorRef {
+    id: string;
+    name: string;
 }
 
 export interface Monitor {
@@ -68,6 +80,8 @@ export interface Monitor {
     dnsRecordType: DnsRecordType;
     agentId?: string | null;
     agentName?: string | null;
+    /** Executors besides the primary one; the monitor is DOWN only when it fails from all. */
+    extraAgents?: MonitorExecutorRef[];
     method: string;
     intervalSeconds: number;
     timeoutSeconds: number;
@@ -106,6 +120,7 @@ export interface MonitorFormData {
     url: string;
     dnsRecordType: DnsRecordType;
     agentId?: string | null;
+    extraAgentIds?: string[];
     method: string;
     intervalSeconds: number;
     timeoutSeconds: number;

@@ -51,6 +51,7 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                     _count: {
                         select: {
                             monitors: true,
+                            extraMonitors: true,
                         },
                     },
                 },
@@ -61,15 +62,15 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 : Promise.resolve(0),
         ]);
 
-        if (!serverEnv.builtinAgentId || unassignedCount === 0) {
-            return agents;
-        }
-
-        return agents.map((agent) => (
-            isBuiltinAgentId(agent.id)
-                ? { ...agent, _count: { monitors: agent._count.monitors + unassignedCount } }
-                : agent
-        ));
+        // `_count.monitors` counts every monitor the agent executes: primary
+        // assignments, extra-executor entries and, for BUILTIN_AGENT_ID, the
+        // unassigned monitors.
+        return agents.map(({ _count, ...agent }) => ({
+            ...agent,
+            _count: {
+                monitors: _count.monitors + _count.extraMonitors + (isBuiltinAgentId(agent.id) ? unassignedCount : 0),
+            },
+        }));
     });
 
     fastify.post('/', {
@@ -226,6 +227,7 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
                 _count: {
                     select: {
                         monitors: true,
+                        extraMonitors: true,
                         results: true,
                     },
                 },
@@ -242,7 +244,7 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
             });
         }
 
-        if (existing._count.monitors > 0) {
+        if (existing._count.monitors > 0 || existing._count.extraMonitors > 0) {
             return reply.status(409).send({
                 error: 'Agent still has assigned monitors. Unassign or move them before deleting the agent.',
             });

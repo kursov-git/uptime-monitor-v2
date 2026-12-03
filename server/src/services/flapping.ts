@@ -3,7 +3,7 @@
 // MonitorAlertState, so every runtime role and every restart sees the same
 // state; notifications are queued in the same transaction
 // (services/notifications.ts).
-import { PrismaClient, Monitor, MonitorAlertState } from '@prisma/client';
+import { PrismaClient, Monitor, MonitorAlertState, MonitorAgentState } from '@prisma/client';
 import {
     buildMonitorDownMessage,
     buildMonitorRecoveryMessage,
@@ -11,6 +11,7 @@ import {
     buildMonitorSslRecoveryMessage,
 } from './notificationMessages';
 import { enqueueNotification, NotificationEventType } from './notifications';
+import { ExecutorStreak, ExecutorView, nextExecutorStreak, nextMultiExecutorState } from './multiExecutor';
 
 export type AlertState = Omit<MonitorAlertState, 'monitorId' | 'updatedAt'>;
 
@@ -45,7 +46,7 @@ export interface FlappingStateView {
     lastError: string | null;
 }
 
-type AlertMonitor = Pick<Monitor, 'id' | 'name' | 'url' | 'sslExpiryEnabled' | 'sslExpiryThresholdDays'>;
+export type AlertMonitor = Pick<Monitor, 'id' | 'name' | 'url' | 'sslExpiryEnabled' | 'sslExpiryThresholdDays'>;
 
 const SETTINGS_CACHE_TTL_MS = 60_000;
 const SSL_RENOTIFY_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -62,7 +63,7 @@ export function emptyAlertState(): AlertState {
     };
 }
 
-function sameState(a: AlertState, b: AlertState): boolean {
+export function sameState(a: AlertState, b: AlertState): boolean {
     const time = (value: Date | null) => value?.getTime() ?? null;
     return a.consecutiveFailures === b.consecutiveFailures
         && time(a.firstFailureAt) === time(b.firstFailureAt)
@@ -132,7 +133,7 @@ export function nextAlertState(
     return { state, events };
 }
 
-function applySslState(
+export function applySslState(
     monitor: AlertMonitor,
     state: AlertState,
     events: AlertEvent[],
@@ -198,6 +199,9 @@ export function toFlappingStateView(row: MonitorAlertState | null | undefined): 
 
 export class FlappingService {
     private settingsCache: Map<string, { data: AlertSettings; cachedAt: number }> = new Map();
+    // Results of one monitor from different executors may arrive in parallel
+    // requests; the monitor-level state is read and written per monitor in order.
+    private monitorQueues: Map<string, Promise<unknown>> = new Map();
 
     constructor(private readonly prisma: PrismaClient) {}
 
@@ -243,6 +247,101 @@ export class FlappingService {
         return events;
     }
 
+    /**
+     * Result of a monitor with several executors (services/multiExecutor.ts):
+     * updates the reporter's streak, derives the monitor-level alert state,
+     * queues notifications and records `isUpOverall` on the stored result, all
+     * in one transaction that starts with a write (see handleCheckResult).
+     */
+    async handleMultiExecutorResult(
+        monitor: AlertMonitor & { intervalSeconds: number },
+        executorIds: string[],
+        reporter: { agentId: string; resultIdempotencyKey: string },
+        isUp: boolean,
+        error: string | null,
+        context: CheckContext = {},
+        now = new Date(),
+    ): Promise<AlertEvent[]> {
+        const run = async () => {
+            const settings = await this.getSettings(monitor.id);
+            // Only this executor writes its own row, so reading it before the
+            // transaction cannot go stale.
+            const previousRow = await this.prisma.monitorAgentState.findUnique({
+                where: { monitorId_agentId: { monitorId: monitor.id, agentId: reporter.agentId } },
+            });
+            const streak = nextExecutorStreak(previousRow ? toStreak(previousRow) : null, { isUp, error }, now);
+
+            return this.prisma.$transaction(async (tx) => {
+                await tx.monitorAgentState.upsert({
+                    where: { monitorId_agentId: { monitorId: monitor.id, agentId: reporter.agentId } },
+                    create: { monitorId: monitor.id, agentId: reporter.agentId, ...streak },
+                    update: streak,
+                });
+
+                const [agents, rows, aggregateRow] = await Promise.all([
+                    tx.agent.findMany({
+                        where: { id: { in: executorIds } },
+                        select: { id: true, name: true, status: true, revokedAt: true },
+                    }),
+                    tx.monitorAgentState.findMany({ where: { monitorId: monitor.id, agentId: { in: executorIds } } }),
+                    tx.monitorAlertState.findUnique({ where: { monitorId: monitor.id } }),
+                ]);
+                const rowByAgent = new Map(rows.map((row) => [row.agentId, row]));
+                const executors: ExecutorView[] = agents.map((agent) => {
+                    const row = rowByAgent.get(agent.id);
+                    return {
+                        agentId: agent.id,
+                        name: agent.name,
+                        online: agent.status === 'ONLINE' && agent.revokedAt === null,
+                        streak: row ? toStreak(row) : null,
+                    };
+                });
+
+                const previous = aggregateRow ? stripRow(aggregateRow) : emptyAlertState();
+                const { state, events, isUpOverall } = nextMultiExecutorState(
+                    monitor,
+                    previous,
+                    executors,
+                    { agentId: reporter.agentId, isUp, error, context },
+                    settings,
+                    now,
+                );
+
+                if (events.length > 0 || !sameState(previous, state)) {
+                    await tx.monitorAlertState.upsert({
+                        where: { monitorId: monitor.id },
+                        create: { monitorId: monitor.id, ...state },
+                        update: state,
+                    });
+                }
+                for (const event of events) {
+                    await enqueueNotification(tx, {
+                        scope: 'MONITOR',
+                        monitorId: monitor.id,
+                        eventType: event.eventType,
+                        message: event.message,
+                    });
+                }
+                await tx.checkResult.updateMany({
+                    where: { resultIdempotencyKey: reporter.resultIdempotencyKey },
+                    data: { isUpOverall },
+                });
+                return events;
+            });
+        };
+
+        const previousRun = this.monitorQueues.get(monitor.id) ?? Promise.resolve();
+        const current = previousRun.catch(() => undefined).then(run);
+        this.monitorQueues.set(monitor.id, current);
+        try {
+            return await current;
+        } finally {
+            if (this.monitorQueues.get(monitor.id) === current) {
+                this.monitorQueues.delete(monitor.id);
+            }
+        }
+    }
+
     /** Invalidate cached flapping settings (all monitors when no id is given). */
     invalidateCache(monitorId?: string) {
         if (monitorId) {
@@ -270,6 +369,16 @@ export class FlappingService {
         this.settingsCache.set(monitorId, { data, cachedAt: Date.now() });
         return data;
     }
+}
+
+function toStreak(row: MonitorAgentState): ExecutorStreak {
+    return {
+        lastIsUp: row.lastIsUp,
+        lastResultAt: row.lastResultAt,
+        consecutiveFailures: row.consecutiveFailures,
+        firstFailureAt: row.firstFailureAt,
+        lastError: row.lastError,
+    };
 }
 
 function stripRow(row: MonitorAlertState): AlertState {

@@ -29,6 +29,8 @@ export interface CreateMonitorBody {
     url: string;
     dnsRecordType?: string;
     agentId?: string | null;
+    /** Additional executors; replaces the stored list when present (PUT). */
+    extraAgentIds?: string[];
     method?: string;
     intervalSeconds?: number;
     timeoutSeconds?: number;
@@ -45,6 +47,8 @@ export interface CreateMonitorBody {
     sslExpiryEnabled?: boolean;
     sslExpiryThresholdDays?: number;
 }
+
+export const MAX_EXTRA_AGENTS = 10;
 
 export function isValidUrl(url: string): boolean {
     try {
@@ -159,10 +163,18 @@ export function validateMonitorInputWithOptions(
         errors.push({ field: 'method', message: 'Invalid HTTP method' });
     }
 
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (body.agentId !== undefined && body.agentId !== null) {
-        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
         if (!uuidRegex.test(body.agentId)) {
             errors.push({ field: 'agentId', message: 'agentId must be a valid UUID' });
+        }
+    }
+
+    if (body.extraAgentIds !== undefined) {
+        if (!Array.isArray(body.extraAgentIds)
+            || body.extraAgentIds.length > MAX_EXTRA_AGENTS
+            || !body.extraAgentIds.every((id) => typeof id === 'string' && uuidRegex.test(id))) {
+            errors.push({ field: 'extraAgentIds', message: `extraAgentIds must be a list of at most ${MAX_EXTRA_AGENTS} agent UUIDs` });
         }
     }
 

@@ -72,6 +72,7 @@ export default async function publicRoutes(fastify: FastifyInstance) {
             select: {
                 timestamp: true,
                 isUp: true,
+                isUpOverall: true,
                 responseTimeMs: true,
                 statusCode: true,
                 error: true,
@@ -88,12 +89,13 @@ export default async function publicRoutes(fastify: FastifyInstance) {
 
             const bucket = history[bucketIndex];
             bucket.totalChecks += 1;
-            bucket.upChecks += result.isUp ? 1 : 0;
+            // Monitor-level availability (multi-executor monitors: services/multiExecutor.ts).
+            bucket.upChecks += (result.isUpOverall ?? result.isUp) ? 1 : 0;
             bucket.responseTimeTotalMs += result.responseTimeMs;
         }
 
         const totalChecks = results.length;
-        const upChecks = results.filter((result) => result.isUp).length;
+        const upChecks = results.filter((result) => result.isUpOverall ?? result.isUp).length;
 
         return {
             monitorId: monitor.id,
@@ -116,7 +118,7 @@ export default async function publicRoutes(fastify: FastifyInstance) {
                     : null,
             })),
             failures: results
-                .filter((result) => !result.isUp)
+                .filter((result) => !(result.isUpOverall ?? result.isUp))
                 .map((result) => ({
                     timestamp: result.timestamp.toISOString(),
                     responseTimeMs: result.responseTimeMs,

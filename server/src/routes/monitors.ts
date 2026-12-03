@@ -6,11 +6,16 @@ import { validateMonitorInputWithOptions, CreateMonitorBody } from '../lib/valid
 import { logAction } from '../services/auditService';
 import { toFlappingStateView } from '../services/flapping';
 import { sseService } from '../services/sse';
-import { agentSseService } from '../services/agentSse';
 import { decrypt } from '../lib/crypto';
 import { serverEnv } from '../lib/env';
-import { resolveExecutorAgentId } from '../lib/builtinAgent';
 import { buildMonitorData, downsampleHistoryResults, serializeMonitorForViewer } from './monitorRouteModel';
+import {
+    MONITOR_EXTRA_AGENTS_INCLUDE,
+    executorsOf,
+    publishExecutorChanges,
+    resolveExtraAgentIds,
+    serializeExtraAgents,
+} from './monitorExecutors';
 
 const MAX_MONITOR_STATS_LIMIT = 100000;
 const DEFAULT_CHART_SAMPLE_POINTS = 1800;
@@ -54,6 +59,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     take: 1,
                 },
                 alertState: true,
+                ...MONITOR_EXTRA_AGENTS_INCLUDE,
             },
             orderBy: { createdAt: 'desc' },
         });
@@ -61,6 +67,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
         const result = monitors.map(m => serializeMonitorForViewer({
             ...m,
             agentName: m.agent?.name || null,
+            extraAgents: serializeExtraAgents(m.extraAgents),
             requestBody: m.requestBody ?? null,
             lastCheck: m.checkResults[0] || null,
             checkResults: undefined,
@@ -91,6 +98,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     select: { id: true, name: true },
                 },
                 alertState: true,
+                ...MONITOR_EXTRA_AGENTS_INCLUDE,
             },
         });
 
@@ -101,6 +109,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             return serializeMonitorForViewer({
                 ...monitor,
                 agentName: monitor.agent?.name || null,
+                extraAgents: serializeExtraAgents(monitor.extraAgents),
                 requestBody: monitor.requestBody ?? null,
                 lastCheck: monitor.checkResults[0] || null,
                 checkResults: undefined,
@@ -143,7 +152,14 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     skip: offset,
                 }),
                 prisma.checkResult.count({ where: whereClause }),
-                prisma.checkResult.count({ where: { ...whereClause, isUp: true } }),
+                // Monitor-level availability: a result of a multi-executor
+                // monitor counts as up unless every live executor was failing.
+                prisma.checkResult.count({
+                    where: {
+                        ...whereClause,
+                        OR: [{ isUpOverall: true }, { isUpOverall: null, isUp: true }],
+                    },
+                }),
                 prisma.checkResult.aggregate({
                     where: whereClause,
                     _avg: { responseTimeMs: true },
@@ -197,9 +213,16 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             authTokenRegex,
             sslExpiryEnabled,
             sslExpiryThresholdDays,
+            extraAgentIds,
         } = request.body;
+        const extras = await resolveExtraAgentIds(prisma, extraAgentIds ?? [], agentId ?? null);
+        if (extras.error !== undefined) {
+            return reply.status(400).send({ errors: [{ field: 'extraAgentIds', message: extras.error }] });
+        }
         const monitor = await prisma.monitor.create({
-            data: buildMonitorData({
+            include: MONITOR_EXTRA_AGENTS_INCLUDE,
+            data: {
+                ...buildMonitorData({
                 name,
                 serviceName,
                 type: type || 'HTTP',
@@ -221,18 +244,20 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 authTokenRegex,
                 sslExpiryEnabled,
                 sslExpiryThresholdDays,
-            }),
+                }),
+                extraAgents: { create: extras.ids.map((id) => ({ agentId: id })) },
+            },
         });
 
 
         const user = request.user;
         await logAction('CREATE_MONITOR', user?.id, { monitorId: monitor.id, name: monitor.name }, request.ip);
-        const targetAgentId = resolveExecutorAgentId(monitor.agentId);
-        if (targetAgentId) {
-            agentSseService.publish('monitor.upsert', { monitorId: monitor.id, agentId: targetAgentId });
-        }
+        publishExecutorChanges(monitor.id, [], executorsOf(monitor), true);
 
-        return reply.status(201).send(serializeMonitorForViewer(monitor, request.user));
+        return reply.status(201).send(serializeMonitorForViewer({
+            ...monitor,
+            extraAgents: serializeExtraAgents(monitor.extraAgents),
+        }, request.user));
     });
 
     // PUT /api/monitors/:id — update monitor (admin only)
@@ -242,7 +267,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
         async (request, reply) => {
             const { id } = request.params;
 
-            const existing = await prisma.monitor.findUnique({ where: { id } });
+            const existing = await prisma.monitor.findUnique({ where: { id }, include: { extraAgents: true } });
             if (!existing) {
                 return reply.status(404).send({ error: 'Monitor not found' });
             }
@@ -275,6 +300,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 sslExpiryEnabled: body.sslExpiryEnabled ?? existing.sslExpiryEnabled,
                 sslExpiryThresholdDays: body.sslExpiryThresholdDays ?? existing.sslExpiryThresholdDays,
                 agentId: body.agentId !== undefined ? body.agentId : existing.agentId,
+                extraAgentIds: body.extraAgentIds,
             }, {
                 allowPrivateTargets: serverEnv.allowPrivateMonitorTargets,
             });
@@ -282,9 +308,26 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                 return reply.status(400).send({ errors });
             }
 
+            const nextPrimary = body.agentId !== undefined ? body.agentId : existing.agentId;
+            const extras = await resolveExtraAgentIds(
+                prisma,
+                body.extraAgentIds ?? existing.extraAgents.map((row) => row.agentId),
+                nextPrimary ?? null,
+            );
+            if (extras.error !== undefined) {
+                return reply.status(400).send({ errors: [{ field: 'extraAgentIds', message: extras.error }] });
+            }
+
+            const before = executorsOf(existing);
             const monitor = await prisma.monitor.update({
                 where: { id },
-                data: buildMonitorData({
+                include: MONITOR_EXTRA_AGENTS_INCLUDE,
+                data: {
+                    extraAgents: {
+                        deleteMany: {},
+                        create: extras.ids.map((agentId) => ({ agentId })),
+                    },
+                    ...buildMonitorData({
                     name: body.name ?? existing.name,
                     serviceName: body.serviceName ?? existing.serviceName,
                     type: body.type ?? existing.type,
@@ -306,21 +349,27 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
                     authTokenRegex: body.authTokenRegex ?? existing.authTokenRegex,
                     sslExpiryEnabled: body.sslExpiryEnabled ?? existing.sslExpiryEnabled,
                     sslExpiryThresholdDays: body.sslExpiryThresholdDays ?? existing.sslExpiryThresholdDays,
-                }),
+                    }),
+                },
+            });
+
+            const after = executorsOf(monitor);
+            // Per-executor streaks only matter while several executors run the
+            // monitor, and only for current executors.
+            await prisma.monitorAgentState.deleteMany({
+                where: after.length > 1
+                    ? { monitorId: monitor.id, agentId: { notIn: after } }
+                    : { monitorId: monitor.id },
             });
 
             const user = request.user;
             await logAction('UPDATE_MONITOR', user?.id, { monitorId: monitor.id, name: monitor.name }, request.ip);
-            const previousAgentId = resolveExecutorAgentId(existing.agentId);
-            const nextAgentId = resolveExecutorAgentId(monitor.agentId);
-            if (previousAgentId && previousAgentId !== nextAgentId) {
-                agentSseService.publish('monitor.delete', { monitorId: monitor.id, agentId: previousAgentId });
-            }
-            if (nextAgentId) {
-                agentSseService.publish('monitor.upsert', { monitorId: monitor.id, agentId: nextAgentId });
-            }
+            publishExecutorChanges(monitor.id, before, after, true);
 
-            return serializeMonitorForViewer(monitor, request.user);
+            return serializeMonitorForViewer({
+                ...monitor,
+                extraAgents: serializeExtraAgents(monitor.extraAgents),
+            }, request.user);
         }
     );
 
@@ -339,20 +388,19 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
             const monitor = await prisma.monitor.update({
                 where: { id },
                 data: { isActive: !existing.isActive },
+                include: MONITOR_EXTRA_AGENTS_INCLUDE,
             });
 
             const user = request.user;
             const action = monitor.isActive ? 'RESUME_MONITOR' : 'PAUSE_MONITOR';
             await logAction(action, user?.id, { monitorId: monitor.id, name: monitor.name }, request.ip);
-            const targetAgentId = resolveExecutorAgentId(monitor.agentId);
-            if (targetAgentId) {
-                agentSseService.publish(
-                    monitor.isActive ? 'monitor.upsert' : 'monitor.delete',
-                    { monitorId: monitor.id, agentId: targetAgentId },
-                );
-            }
+            const executors = executorsOf(monitor);
+            publishExecutorChanges(monitor.id, executors, executors, monitor.isActive);
 
-            return serializeMonitorForViewer(monitor, request.user);
+            return serializeMonitorForViewer({
+                ...monitor,
+                extraAgents: serializeExtraAgents(monitor.extraAgents),
+            }, request.user);
         }
     );
 
@@ -393,7 +441,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
         async (request, reply) => {
             const { id } = request.params;
 
-            const existing = await prisma.monitor.findUnique({ where: { id } });
+            const existing = await prisma.monitor.findUnique({ where: { id }, include: { extraAgents: true } });
             if (!existing) {
                 return reply.status(404).send({ error: 'Monitor not found' });
             }
@@ -402,10 +450,7 @@ export default async function monitorRoutes(fastify: FastifyInstance) {
 
             const user = request.user;
             await logAction('DELETE_MONITOR', user?.id, { monitorId: existing.id, name: existing.name }, request.ip);
-            const targetAgentId = resolveExecutorAgentId(existing.agentId);
-            if (targetAgentId) {
-                agentSseService.publish('monitor.delete', { monitorId: existing.id, agentId: targetAgentId });
-            }
+            publishExecutorChanges(existing.id, executorsOf(existing), [], false);
 
             return { success: true };
         }

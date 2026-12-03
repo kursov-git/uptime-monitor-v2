@@ -10,5 +10,6 @@ export function getMonitorStatus(
     if (!monitor.isActive) return 'paused';
     if (monitor.flappingState?.isFlapping) return 'flapping';
     if (!latestResult) return 'unknown';
-    return latestResult.isUp ? 'up' : 'down';
+    // Several executors: a failure seen from one of them only is not DOWN.
+    return (latestResult.isUpOverall ?? latestResult.isUp) ? 'up' : 'down';
 }

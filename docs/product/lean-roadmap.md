@@ -123,6 +123,13 @@ These remain valid if they solve an immediate personal or narrow-circle need:
 - better assertions
 
 Recently completed:
+- monitors with several executors, DOWN only when the check fails from all
+  of them (2026-12-03, PI-35; minimal version of strategic Epic E). Reason:
+  the owner's work sites are used mainly from Russia and need a second
+  Russian vantage point so that one hoster's network problem does not page.
+  Competitor note (from memory, not re-checked): UptimeRobot and Better Stack
+  confirm an outage from several locations before alerting; Uptime Kuma has
+  no built-in equivalent
 - SSL expiry monitoring
 - TCP checks
 - DNS checks

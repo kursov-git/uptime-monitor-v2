@@ -40,6 +40,7 @@ That means the repository is expected to preserve:
 - sends notifications through Telegram and Zulip
 - tracks audit history and notification history
 - supports remote execution through registered agents
+- checks one monitor from several agents when needed and alerts only when it fails from all of them
 - supports control-plane execution when `agentId` is not assigned: the agent named by `BUILTIN_AGENT_ID` (the server itself runs no checks since 2026-12-03)
 - exposes one public status page at `/status` for a curated subset of monitors
 - supports lightweight service grouping for dashboard and public status readability

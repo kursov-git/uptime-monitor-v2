@@ -184,6 +184,7 @@ export const monitorSchema = z.object({
     sslExpiryThresholdDays: z.number().int(),
     isActive: z.boolean(),
     isPublic: z.boolean(),
+    extraAgents: z.array(z.object({ id: uuid, name: z.string() })),
     createdAt: isoDate,
     updatedAt: isoDate,
     lastCheck: z.object({
@@ -198,6 +199,8 @@ export const monitorSchema = z.object({
         sslDaysRemaining: z.number().nullable().optional(),
         sslIssuer: z.string().nullable().optional(),
         sslSubject: z.string().nullable().optional(),
+        agentId: uuid.nullable().optional(),
+        isUpOverall: z.boolean().nullable().optional(),
     }).nullable(),
     flappingState: flappingStateSchema.nullable().optional(),
 });

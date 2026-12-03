@@ -140,12 +140,19 @@ Core entities:
 - `MonitorNotificationOverride`
 - `NotificationHistory`
 - `MonitorAlertState`
+- `MonitorExtraAgent`
+- `MonitorAgentState`
 - `NotificationOutbox`
 
 Important relationships:
 - `Monitor.agentId` is nullable
   - `null` means "control plane": executed by the agent configured via `BUILTIN_AGENT_ID`; without it nobody checks these monitors
   - non-null means assigned to a remote agent
+  - this is the monitor's primary executor; `MonitorExtraAgent` rows add more
+    executors (see "Monitors With Several Executors")
+- `CheckResult.agentId` is the executor that produced the result;
+  `CheckResult.isUpOverall` is the monitor-level availability for monitors
+  with several executors (null otherwise)
 - `Monitor` also carries synthetic request configuration for ordinary HTTP/HTTPS checks:
   - `serviceName`
   - `type`
@@ -191,7 +198,7 @@ Important relationships:
 3. Anonymous viewers request `GET /api/public/status`.
 4. Server returns a read-only payload for public monitors only.
 5. Payload includes:
-   - current monitor state
+   - current monitor state (monitor-level for monitors with several executors)
    - latest check snapshot
    - 24-hour uptime summary
    - 24 hourly availability buckets
@@ -228,6 +235,48 @@ Execution steps are those of the remote agent flow below; scheduling is
 fixed-rate (`next_slot` in `apps/agent-rs/src/runtime.rs`) and
 `responseTimeMs` leaves out retried HTTP attempts and the delays before
 retries (`apps/agent-rs/README.md`).
+
+### Monitors With Several Executors
+
+Added 2026-12-03 (PI-35): the minimal version of Epic E in
+`docs/product/strategic-roadmap.md` — no agent groups, regions or policy
+choice. Reason: sites whose users sit in one region (the owner's work sites,
+Russia) need a second vantage point there so that a network problem of one
+hoster does not page anybody.
+
+- executors of a monitor: the primary one (`Monitor.agentId`, or the
+  `BUILTIN_AGENT_ID` agent when null) plus `MonitorExtraAgent` rows
+  (`extraAgentIds` in the monitor API, "Also check from" in the form; the
+  primary and duplicates are dropped, unknown or revoked agents are a 400)
+- every executor gets the monitor in `GET /api/agent/jobs` and its own
+  `monitor.upsert` / `monitor.delete` SSE events, runs it on its own schedule
+  and posts results as for any monitor; the agent protocol is unchanged
+- a monitor with one executor takes the original single-executor path
+  (`FlappingService.handleCheckResult`) and stores `isUpOverall = null`
+- with several executors (`FlappingService.handleMultiExecutorResult`,
+  rule in `server/src/services/multiExecutor.ts`):
+  - each executor keeps its failure streak in `MonitorAgentState`
+  - an executor votes while its agent is `ONLINE`, not revoked, and its last
+    result for the monitor is newer than `max(3 × intervalSeconds, 120 s)`;
+    one that has not reported yet does not vote; the reporter always votes
+  - `MONITOR_DOWN` is sent once every voting executor is failing past the
+    flapping threshold (count or duration, per executor); a failure from one
+    location only never alerts
+  - `MONITOR_RECOVERED` is sent as soon as one voting executor sees the
+    target up
+  - SSL expiry warnings come from any up result, as before
+  - each result gets `isUpOverall`: false only when every voting executor's
+    latest result failed
+- availability (stats `overallUptimePercent`, public status buckets,
+  drilldown, card and public status) counts `COALESCE(isUpOverall, isUp)`;
+  monitor history still lists every executor's raw result, labelled with the
+  executor
+- the monitor-level `MonitorAlertState` stays the source of
+  `flappingState`; adding executors to a monitor that is already DOWN does
+  not send a second DOWN
+- an agent that is an extra executor counts in `_count.monitors`, in
+  `AGENT_OFFLINE` / `AGENT_ONLINE` messages, and cannot be deleted while
+  listed
 
 ### Remote Agent Flow
 
@@ -503,7 +552,7 @@ One pattern: the native Rust agent as a hardened systemd service.
 
 Do not violate these without explicit migration work.
 
-- one monitor has one executor at a time
+- a monitor has one primary executor; extra executors only add vantage points, and a monitor is DOWN only when every live executor fails
 - `agentId = null` means control-plane execution by the `BUILTIN_AGENT_ID` agent
 - agent deletion must not destroy historical results
 - split runtime must remain supported

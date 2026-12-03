@@ -13,7 +13,7 @@ import { resolveAgentGeo } from '../services/geoip';
 import { buildAgentOnlineMessage } from '../services/notificationMessages';
 import { MONITOR_ALERT_SELECT, MONITOR_CHECK_SELECT } from '../lib/monitorSelect';
 import { logger } from '../lib/logger';
-import { monitorWhereForAgent } from '../lib/builtinAgent';
+import { monitorExecutorIds, monitorWhereForAgent } from '../lib/builtinAgent';
 
 const agentRouteLogger = logger.child({ component: 'agent-routes' });
 import { buildAcceptedAgentResults, buildAgentJobsResponse, buildFlappingCheckContext } from './agentRouteModel';
@@ -157,7 +157,12 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                 id: { in: monitorIds },
                 ...monitorWhereForAgent(agent.id),
             },
-            select: MONITOR_ALERT_SELECT,
+            select: {
+                ...MONITOR_ALERT_SELECT,
+                agentId: true,
+                intervalSeconds: true,
+                extraAgents: { select: { agentId: true } },
+            },
         });
         const allowedSet = new Set(allowedMonitors.map(m => m.id));
         const allowedMonitorMap = new Map(allowedMonitors.map((monitor) => [monitor.id, monitor]));
@@ -191,12 +196,27 @@ export default async function agentRoutes(fastify: FastifyInstance) {
                 // on; the next result of this monitor recomputes from the
                 // stored state, so a missed transition is delayed, not lost.
                 try {
-                    await flappingService.handleCheckResult(
-                        monitor,
-                        result.isUp,
-                        result.error,
-                        buildFlappingCheckContext(result, agent.name)
+                    const executorIds = monitorExecutorIds(
+                        monitor.agentId,
+                        monitor.extraAgents.map((extra) => extra.agentId),
                     );
+                    if (executorIds.length > 1) {
+                        await flappingService.handleMultiExecutorResult(
+                            monitor,
+                            executorIds,
+                            { agentId: agent.id, resultIdempotencyKey: result.idempotencyKey },
+                            result.isUp,
+                            result.error,
+                            buildFlappingCheckContext(result, agent.name),
+                        );
+                    } else {
+                        await flappingService.handleCheckResult(
+                            monitor,
+                            result.isUp,
+                            result.error,
+                            buildFlappingCheckContext(result, agent.name)
+                        );
+                    }
                 } catch (err) {
                     agentRouteLogger.error({ err, monitorId: monitor.id, agentId: agent.id }, 'Alert processing failed for a stored result');
                 }

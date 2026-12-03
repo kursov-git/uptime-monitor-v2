@@ -22,6 +22,7 @@ export function buildInitialMonitorFormData(monitor?: Monitor): MonitorFormData 
         url: monitor?.url || '',
         dnsRecordType: monitor?.dnsRecordType || 'A',
         agentId: monitor?.agentId || '',
+        extraAgentIds: monitor?.extraAgents?.map((agent) => agent.id) ?? [],
         method: monitor?.method || 'GET',
         intervalSeconds: monitor?.intervalSeconds || 60,
         timeoutSeconds: monitor?.timeoutSeconds || 30,
@@ -230,6 +231,7 @@ export function buildMonitorSubmitData({
         data: {
             ...formData,
             agentId: formData.agentId || null,
+            extraAgentIds: (formData.extraAgentIds ?? []).filter((id) => id !== formData.agentId),
             method: isHttpMonitor ? currentHttpMethod : 'GET',
             authPayload: isHttpMonitor ? constructedPayload : '',
             bodyAssertionType: normalizedAssertionType,

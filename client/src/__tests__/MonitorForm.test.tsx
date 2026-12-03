@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MonitorForm from '../components/MonitorForm';
-import { agentsApi } from '../api';
+import { agentsApi, type Agent } from '../api';
 import { mockAxiosResponse } from './testUtils';
 
 describe('MonitorForm', () => {
@@ -114,6 +114,36 @@ describe('MonitorForm', () => {
             expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
                 name: 'Homepage',
                 serviceName: 'Customer Portal',
+            }));
+        });
+    });
+
+    it('sends extra executors, never the primary one', async () => {
+        const agent = (id: string, name: string): Agent => ({
+            id, name, status: 'ONLINE', agentVersion: '1.1.0', heartbeatIntervalSec: 30, offlineAfterSec: 90,
+            lastSeen: new Date().toISOString(), lastSeenIp: null, lastSeenCountry: null, lastSeenCity: null,
+            revokedAt: null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+            _count: { monitors: 0 },
+        });
+        vi.spyOn(agentsApi, 'get').mockResolvedValue(mockAxiosResponse([agent('a-msk', 'msk'), agent('a-ekb', 'ekb')]));
+        const onSubmit = vi.fn().mockResolvedValue(undefined);
+
+        render(<MonitorForm onSubmit={onSubmit} onCancel={vi.fn()} />);
+        await screen.findByLabelText('Also check from ekb');
+
+        fireEvent.change(screen.getByLabelText('Executor'), { target: { value: 'a-msk' } });
+        expect(screen.queryByLabelText('Also check from msk')).not.toBeInTheDocument();
+        fireEvent.click(screen.getByLabelText('Also check from ekb'));
+        expect(screen.getByText(/DOWN only when the check fails from all of them/)).toBeInTheDocument();
+
+        fireEvent.change(screen.getByPlaceholderText('My Website'), { target: { value: 'Alutech' } });
+        fireEvent.change(screen.getByPlaceholderText('https://example.com'), { target: { value: 'https://alutech-group.com' } });
+        fireEvent.click(screen.getByTestId('monitor-form-submit'));
+
+        await waitFor(() => {
+            expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+                agentId: 'a-msk',
+                extraAgentIds: ['a-ekb'],
             }));
         });
     });

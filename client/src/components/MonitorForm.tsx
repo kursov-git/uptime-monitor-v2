@@ -75,6 +75,17 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
         setFormData(prev => ({ ...prev, [field]: value }));
     };
 
+    const selectableExtraAgents = agents.filter(agent => !agent.revokedAt && agent.id !== formData.agentId);
+    const toggleExtraAgent = (agentId: string, checked: boolean) => {
+        setFormData(prev => {
+            const current = prev.extraAgentIds ?? [];
+            return {
+                ...prev,
+                extraAgentIds: checked ? [...current, agentId] : current.filter(id => id !== agentId),
+            };
+        });
+    };
+
     const modalTitle = monitor ? 'Edit Monitor' : 'New Monitor';
     const modalSubtitle = monitor
         ? 'Update target, execution, and validation settings without losing current history.'
@@ -264,6 +275,28 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                         />
                                     </div>
                                 </div>
+                                {selectableExtraAgents.length > 0 && (
+                                    <div className="form-group">
+                                        <label>Also check from</label>
+                                        {selectableExtraAgents.map(agent => (
+                                            <label key={agent.id} className="form-toggle-card">
+                                                <input
+                                                    type="checkbox"
+                                                    aria-label={`Also check from ${agent.name}`}
+                                                    checked={(formData.extraAgentIds ?? []).includes(agent.id)}
+                                                    onChange={e => toggleExtraAgent(agent.id, e.target.checked)}
+                                                />
+                                                <div className="form-toggle-copy">
+                                                    <strong>{agent.name}</strong>
+                                                    <span>{agent.status}</span>
+                                                </div>
+                                            </label>
+                                        ))}
+                                        <div className="form-note">
+                                            With extra executors the monitor is DOWN only when the check fails from all of them; a failure from one location is shown in history but does not alert.
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         </section>
 

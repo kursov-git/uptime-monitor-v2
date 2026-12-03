@@ -40,6 +40,7 @@ As of 2026-06-11:
 - HTTPS monitors can optionally track certificate expiry and emit warning/recovery notifications without marking the monitor `DOWN`
 - ordinary HTTP/HTTPS monitors can now send raw request bodies for body-capable methods, executed by agents
 - monitors can now be configured as `HTTP`, `TCP`, or `DNS` executed by agents
+- a monitor can be checked by several agents (primary + `extraAgentIds`); it is DOWN only when it fails from every live executor (PI-35, `docs/architecture/system-overview.md`)
 - monitors can now optionally carry a lightweight `serviceName` used for dashboard and public status grouping without introducing a separate service domain model
 - the first `Design System v1` rollout is complete and the authenticated UI plus `/status` now share one light `calm ops` visual language
 - agent UI supports register, rotate token, revoke, delete, and version visibility
@@ -113,7 +114,6 @@ Use them only for historical context, not for current operational decisions.
 ├── client/                             # React + Vite UI
 ├── server/                             # Fastify + Prisma backend
 ├── packages/
-│   ├── checker/                        # shared HTTP check engine
 │   └── shared/                         # shared TS types/constants
 ├── deployment/
 │   └── agent/                          # systemd unit uptime-agent-rs.service
@@ -244,6 +244,7 @@ Review these carefully before touching them.
 - `server/src/services/agentResults.ts`
 - `server/src/services/agentSse.ts`
 - `server/src/services/flapping.ts`
+- `server/src/services/multiExecutor.ts`
 - `server/src/services/notifications.ts`
 - `server/src/lib/crypto.ts`
 - `docker-compose.split.yml`
@@ -307,7 +308,7 @@ Use these commands after meaningful changes.
 npm run ci:local
 ```
 
-`npm run ci:local` is the canonical local gate for ordinary code changes. It runs the TypeScript contract scan, builds shared packages, runs checker/server/client tests, runs client lint, and builds server/client. The Rust agent's gate is `cargo test` in `apps/agent-rs` (CI job `agent-rs`).
+`npm run ci:local` is the canonical local gate for ordinary code changes. It runs the TypeScript contract scan, builds shared packages, runs server/client tests, runs client lint, and builds server/client. The Rust agent's gate is `cargo test` in `apps/agent-rs` (CI job `agent-rs`).
 
 Run browser e2e separately when the change touches deployed user flows or public status behavior:
 

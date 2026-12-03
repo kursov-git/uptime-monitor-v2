@@ -1,5 +1,6 @@
 import { Monitor } from '../api';
 import { getMonitorStatus } from '../lib/monitorStatus';
+import { executorSummary } from '../lib/monitorExecutors';
 
 interface MonitorCardProps {
     monitor: Monitor;
@@ -93,7 +94,7 @@ export default function MonitorCard({ monitor, isAdmin, onEdit, onDelete, onTogg
                     </div>
                     <div className="monitor-meta-pill">
                         <span>Executor</span>
-                        <strong>{monitor.agentName || 'Control Plane'}</strong>
+                        <strong>{executorSummary(monitor)}</strong>
                     </div>
                     {monitor.isPublic && (
                         <div className="monitor-meta-pill success">

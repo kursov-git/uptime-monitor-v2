@@ -3014,6 +3014,13 @@ tr:hover td {
   white-space: nowrap;
 }
 
+.history-ledger-executor {
+  display: block;
+  font-family: inherit;
+  font-size: 0.72rem;
+  color: #7a8a97;
+}
+
 .history-ledger-status,
 .history-ledger-value {
   min-width: 0;

@@ -43,8 +43,42 @@ model Monitor {
   checkResults         CheckResult[]
   notificationOverride MonitorNotificationOverride?
   alertState           MonitorAlertState?
+  extraAgents          MonitorExtraAgent[]
+  agentStates          MonitorAgentState[]
 
   @@index([agentId, isActive])
+}
+
+// Additional executors of a monitor besides its primary one (`Monitor.agentId`,
+// or the BUILTIN_AGENT_ID agent when that is null). A monitor with extras is
+// checked by every executor; it is DOWN only when it fails from all of them
+// (services/multiExecutor.ts).
+model MonitorExtraAgent {
+  monitorId String
+  monitor   Monitor  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  agentId   String
+  agent     Agent    @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([monitorId, agentId])
+  @@index([agentId])
+}
+
+// Per-executor failure streak of a monitor with several executors. The
+// monitor-level alert (MonitorAlertState) is derived from these rows.
+model MonitorAgentState {
+  monitorId           String
+  monitor             Monitor   @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  agentId             String
+  agent               Agent     @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  lastIsUp            Boolean
+  lastResultAt        DateTime
+  consecutiveFailures Int       @default(0)
+  firstFailureAt      DateTime?
+  lastError           String?
+  updatedAt           DateTime  @updatedAt
+
+  @@id([monitorId, agentId])
 }
 
 model CheckResult {
@@ -63,6 +97,10 @@ model CheckResult {
   sslDaysRemaining     Int?
   sslIssuer            String?
   sslSubject           String?
+  // Monitor-level availability at this result for a monitor with several
+  // executors (up unless every live executor was failing); null for
+  // single-executor monitors, where `isUp` is the answer.
+  isUpOverall          Boolean?
 
   @@index([monitorId, timestamp(sort: Desc)])
   @@index([agentId, timestamp(sort: Desc)])
@@ -85,8 +123,10 @@ model Agent {
   createdAt            DateTime  @default(now())
   updatedAt            DateTime  @updatedAt
 
-  monitors Monitor[]
-  results  CheckResult[]
+  monitors      Monitor[]
+  results       CheckResult[]
+  extraMonitors MonitorExtraAgent[]
+  monitorStates MonitorAgentState[]
 
   @@index([status, lastSeen])
 }

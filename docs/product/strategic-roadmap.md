@@ -837,6 +837,11 @@ Strategic note from competitor review:
 
 ### Epic E: Execution Policies And Multi-Region Monitoring
 
+Minimal version taken into lean mode on 2026-12-03 (PI-35): a monitor can
+list extra executors and is DOWN only when it fails from all live ones
+(`docs/architecture/system-overview.md`, "Monitors With Several Executors").
+Not done from this epic: groups/regions, policy choice, per-region UI.
+
 - [ ] T063 Add agent grouping or region model
 - [ ] T064 Add per-monitor execution policy model
 - [ ] T065 Extend jobs payloads and scheduler logic for multi-agent execution

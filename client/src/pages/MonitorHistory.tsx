@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useDeferredValue, useRef } from 'react';
 import { monitorsApi, notificationsApi, CheckResult, Monitor } from '../api';
 import type { MonitorStatsPath } from '../api';
+import { executorNameForResult, executorSummary, hasSeveralExecutors } from '../lib/monitorExecutors';
 import type { NotificationHistoryEntry } from '@uptime-monitor/shared';
 import {
     AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceArea
@@ -300,7 +301,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                         </div>
                         <div className="monitor-meta-pill">
                             <span>Executor</span>
-                            <strong>{monitor.agentName || 'Control Plane'}</strong>
+                            <strong>{executorSummary(monitor)}</strong>
                         </div>
                         {monitor.isPublic && (
                             <div className="monitor-meta-pill success">
@@ -512,6 +513,11 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                                 <article key={r.id} className="history-ledger-row">
                                     <div className="history-ledger-time">
                                         {new Date(r.timestamp).toLocaleString()}
+                                        {monitor && hasSeveralExecutors(monitor) && (
+                                            <small className="history-ledger-executor">
+                                                from {executorNameForResult(monitor, r.agentId)}
+                                            </small>
+                                        )}
                                     </div>
                                     <div className="history-ledger-status">
                                         <span className={`status-badge ${r.isUp ? 'up' : 'down'}`}>
