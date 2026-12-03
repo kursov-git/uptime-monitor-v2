@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcrypt';
 import { initApp } from '../index';
 import prisma from '../lib/prisma';
+import { serverEnv } from '../lib/env';
 
 let app: FastifyInstance;
 
@@ -172,5 +173,44 @@ describe('Agents API (Integration)', () => {
 
         expect(deleteRes.statusCode).toBe(409);
         expect(JSON.parse(deleteRes.body).error).toContain('assigned monitors');
+    });
+
+    it('counts unassigned monitors on BUILTIN_AGENT_ID and blocks deleting it', async () => {
+        const token = await createAdminToken();
+        const createRes = await app.inject({
+            method: 'POST',
+            url: '/api/agents',
+            headers: { Authorization: `Bearer ${token}` },
+            payload: { name: 'uptime-main' },
+        });
+        expect(createRes.statusCode).toBe(201);
+        const created = JSON.parse(createRes.body);
+
+        await prisma.monitor.create({
+            data: { name: 'cp-monitor', url: 'https://example.com/cp', agentId: null },
+        });
+
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = created.agent.id;
+        try {
+            const listRes = await app.inject({
+                method: 'GET',
+                url: '/api/agents',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            expect(listRes.statusCode).toBe(200);
+            const list = JSON.parse(listRes.body);
+            expect(list[0]._count.monitors).toBe(1);
+
+            const deleteRes = await app.inject({
+                method: 'DELETE',
+                url: `/api/agents/${created.agent.id}`,
+                headers: { Authorization: `Bearer ${token}` },
+            });
+            expect(deleteRes.statusCode).toBe(409);
+            expect(JSON.parse(deleteRes.body).error).toContain('BUILTIN_AGENT_ID');
+        } finally {
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
     });
 });

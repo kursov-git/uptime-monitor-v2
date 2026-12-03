@@ -57,14 +57,19 @@ Compose project location:
 - `claudeops` home directory is intentionally clean; the compose project lives under `/root/`
 
 Services expected there:
-- `uptime-server-api`
-- `uptime-server-worker`
+- `uptime-server-api` (with `BUILTIN_AGENT_ID` set to the local `uptime-main` agent UUID once switched)
+- `uptime-server-worker` — legacy builtin worker (`profiles: ["legacy-worker"]`); stopped and removed once the local `uptime-agent-rs` takes over, kept in compose only for pre-soak rollback until Stage 2 cleanup
 - `uptime-server-retention`
-- `uptime-server-agent-offline`
+- `uptime-server-agent-offline` (with `BUILTIN_AGENT_ID` matching `server`)
 - `uptime-server-notifier` (since 2026-12-02, PI-33: sends queued Telegram/Zulip notifications)
 - `api.telegram.org` is pinned to `149.154.167.220` in `server` and `notifier` (`extra_hosts`; the DNS address is blocked from this host, runbook "Telegram egress")
 - `uptime-client`
 - `certbot`
+
+Host-level local agent on `uptime-main` (PI-34, chosen over a compose service per `docs/operations/agent-deployment-kit.md`):
+- `uptime-agent-rs.service` (`systemd`, `DynamicUser`, `/usr/local/bin/uptime-agent-rs`, `/etc/uptime-agent-rs.env` `0600`)
+- `MAIN_SERVER_URL=https://ping-agent.ru`, `ALLOW_PRIVATE_MONITOR_TARGETS=false` (matching server), `ENCRYPTION_KEY_1` matching control-plane `ENCRYPTION_KEY`
+- T049 (`AGENT_ALLOWLIST`): when enabled on `client` nginx, include the source IP seen from `uptime-main` to `https://ping-agent.ru` (`144.31.61.49` and/or compose bridge gateway/subnet verified in `uptime-client` logs) alongside remote agent IPs
 
 Docker volumes (production):
 - `uptime-monitor_db-data` — SQLite database
@@ -89,6 +94,7 @@ Current runtime telemetry (`/health/runtime`):
 - returns per-service health with a top-level `cluster` section aggregating all split-runtime containers
 - each service writes its runtime state every 5 s to `/data/runtime-status/<role>.json` on the shared volume; the API container reads the latest file of each role (stale after 20 s)
 - `cluster.api` / `cluster.worker` / `cluster.retention` / `cluster.agentOfflineMonitor` / `cluster.notifier` — each reports `present`, `fresh`, `hostname`, `pid`, `startedAt`, `updatedAt`, and role-specific status
+- `localAgent` — reports DB-backed state of the configured `BUILTIN_AGENT_ID` local agent (`configured`, `agentId`, `name`, `status`, `agentVersion`, `lastSeen`, `revokedAt`)
 - `cluster.worker.status` includes `scheduledMonitors`, `lastCheckMonitorId`, `lastCheckMonitorName`, `syncLoopActive`
 - `cluster.retention.status` includes `lastDeletedCheckResults`, `lastRetentionDays`, `lastBusyRetryCount`
 - `cluster.agentOfflineMonitor.status` includes `lastMarkedOfflineCount`
@@ -102,6 +108,7 @@ Observed production configuration (2026-05-14):
 - `ENABLE_AGENT_API=true`, `AGENT_SSE_ENABLED=true`
 - `CORS_ORIGINS=https://ping-agent.ru,https://www.ping-agent.ru`
 - `ALLOW_PRIVATE_MONITOR_TARGETS=false`
+- `BUILTIN_AGENT_ID=<local-agent-uuid>` (once local `uptime-agent-rs` replaces `worker`)
 - `DATABASE_URL=file:/data/uptime.db`
 - retention configured to 5 days (not the schema default of 30)
 - 2 builtin-worker monitors: `auth.alutech24.com`, `auth.alutech24.by`
@@ -216,6 +223,7 @@ Rollback:
 ## Current Expected Agent Inventory
 
 Expected live agents in the control plane:
+- `uptime-main` (control-plane local agent via `systemd`, `BUILTIN_AGENT_ID`)
 - `ruvdsekb`
 - `retzor-nl` (since 2026-12-01)
 

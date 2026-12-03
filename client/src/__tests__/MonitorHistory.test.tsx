@@ -153,6 +153,34 @@ describe('MonitorHistory', () => {
         expect(screen.getAllByText('23 days left').length).toBeGreaterThan(0);
     });
 
+    it('shows Control Plane executor label when monitor has no assigned agentName', async () => {
+        vi.spyOn(monitorsApi, 'get')
+            .mockResolvedValueOnce(mockAxiosResponse(buildMonitor({ agentName: null })))
+            .mockResolvedValueOnce(mockAxiosResponse(buildStatsResponse()))
+            .mockResolvedValueOnce(mockAxiosResponse(buildStatsResponse({ limit: 1000 })));
+
+        vi.spyOn(notificationsApi, 'get').mockResolvedValueOnce(mockAxiosResponse<NotificationHistoryResponse>({
+            history: [],
+            pagination: { total: 0, page: 1, limit: 5, totalPages: 0 },
+            summary: { success: 0, failed: 0, telegram: 0, zulip: 0 },
+        }));
+
+        render(
+            <MemoryRouter initialEntries={['/monitors/monitor-1/history']}>
+                <Routes>
+                    <Route path="/monitors/:id/history" element={<MonitorHistory onBack={vi.fn()} />} />
+                </Routes>
+            </MemoryRouter>
+        );
+
+        await waitFor(() => {
+            expect(screen.getByRole('heading', { name: 'Auth API' })).toBeInTheDocument();
+        });
+
+        expect(screen.getByText('Control Plane')).toBeInTheDocument();
+        expect(screen.queryByText('Builtin Worker')).not.toBeInTheDocument();
+    });
+
     it('uses latest fetched stats when monitor detail lastCheck is missing', async () => {
         vi.spyOn(monitorsApi, 'get')
             .mockResolvedValueOnce(mockAxiosResponse(buildMonitor({ lastCheck: null })))

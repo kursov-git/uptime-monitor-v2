@@ -48,9 +48,8 @@ export default function App() {
             console.error('SSE Error:', err);
         });
 
-        // SSE alone is not enough: in split runtime the builtin worker
-        // broadcasts from its own process (no browser is connected there) and
-        // agent results are not broadcast at all, so re-read the list.
+        // SSE alone is not enough: agent results (both local and remote) are
+        // not broadcast to browser SSE, so re-read the list.
         const poll = window.setInterval(() => {
             if (document.visibilityState === 'visible') {
                 fetchMonitors();

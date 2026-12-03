@@ -23,10 +23,10 @@ Compose file:
 
 Services:
 - `migrate` -> one-shot Prisma migrate + seed
-- `server` -> `SERVER_ROLE=api`
-- `worker` -> `SERVER_ROLE=worker`
+- `server` -> `SERVER_ROLE=api` (`BUILTIN_AGENT_ID` points `agentId = null` monitors at the local `uptime-agent-rs` systemd agent)
+- `worker` -> `SERVER_ROLE=worker` (gated behind `profiles: ["legacy-worker"]` solely for pre-soak rollback; do not run alongside the local agent with `BUILTIN_AGENT_ID` set)
 - `retention` -> `SERVER_ROLE=retention`
-- `agent-offline-monitor` -> `SERVER_ROLE=agent-offline-monitor`
+- `agent-offline-monitor` -> `SERVER_ROLE=agent-offline-monitor` (`BUILTIN_AGENT_ID` matches `server`)
 - `notifier` -> `SERVER_ROLE=notifier` (sends queued notifications; exactly one)
 - `client`
 
@@ -98,6 +98,7 @@ Interpretation:
 - `streams.agentSse.totalDisconnected` — cumulative disconnections; spikes suggest network issues
 - `caches.publicStatus` — cache hit/miss/stale-serve counts; TTL is 5 seconds
 - `cluster` is the authoritative health view in split runtime; `services` only reflects the API process itself
+- `localAgent` reports the configured `BUILTIN_AGENT_ID` local agent state from the DB (`configured`, `agentId`, `name`, `status`, `agentVersion`, `lastSeen`, `revokedAt`)
 
 SQLite note:
 - server processes now apply SQLite session pragmas on startup:
@@ -209,6 +210,26 @@ interactive transactions). With a realistic share of state changes (~5%), no
 errors and p95 300 ms for `POST /api/agent/results`. Only state changes write
 (an unchanged monitor opens no transaction); a sustained flood of state
 changes is the case that needs Postgres or batching.
+
+### Control-Plane Local Agent Rollout & Rollback (PI-34)
+
+Never run `uptime-server-worker` and the local `uptime-agent-rs` with `BUILTIN_AGENT_ID` active at the same time (every `agentId = null` monitor would be checked twice).
+
+Rollout order on `uptime-main`:
+1. Take a SQLite backup (`./scripts/backup-db.sh`).
+2. Deploy updated `server`, `agent-offline-monitor`, `retention`, `notifier`, and `client` with `BUILTIN_AGENT_ID` still unset (`worker` keeps checking `agentId = null` monitors).
+3. Register the `uptime-main` agent in the UI (`/agents`), install `uptime-agent-rs.service` on `uptime-main` (`MAIN_SERVER_URL=https://ping-agent.ru`, `ALLOW_PRIVATE_MONITOR_TARGETS=false` matching server, `ENCRYPTION_KEY_1` matching `ENCRYPTION_KEY`), and confirm it is `ONLINE` with `Loaded 0 jobs`.
+4. Stop and remove the legacy worker container: `docker compose -f docker-compose.split.yml stop worker && docker compose -f docker-compose.split.yml rm -f worker`.
+5. Set `BUILTIN_AGENT_ID=<local-agent-uuid>` in `/root/uptime-monitor/.env` and recreate `server` and `agent-offline-monitor` (`docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor`).
+6. Restart `uptime-agent-rs` (`systemctl restart uptime-agent-rs`) so it immediately runs `bootstrap_jobs()` and loads the `agentId = null` monitors; verify `journalctl -u uptime-agent-rs` shows `Loaded N jobs` and `/health/runtime` shows `localAgent.status === "ONLINE"`.
+
+Pre-soak rollback:
+```bash
+systemctl stop uptime-agent-rs
+# Clear BUILTIN_AGENT_ID= in /root/uptime-monitor/.env
+docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor
+docker compose -f docker-compose.split.yml --profile legacy-worker up -d --no-deps worker
+```
 
 ### Compose health snapshot
 
@@ -413,7 +434,7 @@ Notes:
 - `/health` and `/health/runtime` should both return `403` from the public internet unless the runtime-health allowlist is intentionally populated
 - these controls are intentionally opt-in so rollout does not accidentally lock out the current operator
 - if admin access moves behind Tailscale, `ADMIN_ALLOWLIST` can stay empty while the public edge blocks that hostname or path entirely
-- `AGENT_ALLOWLIST` is still the practical control for the current public-agent topology; private-network agent access is a later option, not a current requirement
+- `AGENT_ALLOWLIST` is still the practical control for the current public-agent topology; private-network agent access is a later option, not a current requirement. When enabling `AGENT_ALLOWLIST` while `uptime-agent-rs` runs on `uptime-main` via `https://ping-agent.ru`, include the source IP observed by `uptime-client` nginx for `uptime-main` (`144.31.61.49` and/or the Docker bridge gateway/subnet) alongside the remote agent IPs.
 
 Verification:
 

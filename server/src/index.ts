@@ -26,7 +26,7 @@ import { SESSION_JWT_EXPIRES_IN } from './lib/auth';
 import { sseService } from './services/sse';
 import { agentSseService } from './services/agentSse';
 import { publicStatusService } from './services/publicStatus';
-import { getRuntimeClusterStatus, RuntimeStatusPublisher } from './services/runtimeClusterStatus';
+import { getLocalAgentRuntimeStatus, getRuntimeClusterStatus, RuntimeStatusPublisher } from './services/runtimeClusterStatus';
 
 const env = serverEnv;
 
@@ -86,6 +86,7 @@ fastify.get('/health/runtime', async () => {
         caches: {
             publicStatus: publicStatusService.getStatus(),
         },
+        localAgent: await getLocalAgentRuntimeStatus(prisma),
         cluster: await getRuntimeClusterStatus(),
     };
 });

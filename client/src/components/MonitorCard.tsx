@@ -93,7 +93,7 @@ export default function MonitorCard({ monitor, isAdmin, onEdit, onDelete, onTogg
                     </div>
                     <div className="monitor-meta-pill">
                         <span>Executor</span>
-                        <strong>{monitor.agentName || 'Builtin Worker'}</strong>
+                        <strong>{monitor.agentName || 'Control Plane'}</strong>
                     </div>
                     {monitor.isPublic && (
                         <div className="monitor-meta-pill success">

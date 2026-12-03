@@ -40,7 +40,7 @@ That means the repository is expected to preserve:
 - sends notifications through Telegram and Zulip
 - tracks audit history and notification history
 - supports remote execution through registered agents
-- supports builtin worker execution when `agentId` is not assigned
+- supports control-plane execution when `agentId` is not assigned (`BUILTIN_AGENT_ID` local agent, or legacy builtin worker during transition)
 - exposes one public status page at `/status` for a curated subset of monitors
 - supports lightweight service grouping for dashboard and public status readability
 - uses one light `calm ops` design language across authenticated pages and the public status page
@@ -166,7 +166,7 @@ Current recommended control-plane deployment.
 Includes:
 - `migrate` one-shot init job
 - `server` (`SERVER_ROLE=api`)
-- `worker`
+- `worker` (legacy builtin worker under `profiles: ["legacy-worker"]` for pre-soak rollback only)
 - `retention`
 - `agent-offline-monitor`
 - `notifier`
@@ -206,6 +206,7 @@ Core startup variables defined and validated in `server/src/lib/env.ts`:
 | `TRUST_PROXY` | no | boolean, default `false`; split compose sets `true` for the API behind nginx |
 | `ENABLE_AGENT_API` | no | default `true` |
 | `AGENT_SSE_ENABLED` | no | default `true` |
+| `BUILTIN_AGENT_ID` | no | optional UUID of the local control-plane agent receiving `agentId = null` monitors |
 | `ENABLE_BUILTIN_WORKER` | no | default `true` |
 | `ALLOW_PRIVATE_MONITOR_TARGETS` | no | boolean, default `false`; enables private/internal monitor targets intentionally |
 | `LOG_LEVEL` | no | default `info`, `warn` in tests |

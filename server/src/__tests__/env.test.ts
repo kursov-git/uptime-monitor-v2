@@ -14,6 +14,7 @@ describe('readServerEnv', () => {
         expect(env.logFormat).toBe('pretty');
         expect(env.logLevel).toBe('info');
         expect(env.serverRole).toBe('all');
+        expect(env.builtinAgentId).toBeNull();
         expect(env.jwtSecret).toBe('development-secret-change-in-production');
         expect(env.jwtSecretUsesDefault).toBe(true);
     });
@@ -38,6 +39,7 @@ describe('readServerEnv', () => {
             LOG_FORMAT: 'json',
             LOG_LEVEL: 'debug',
             SERVER_ROLE: 'worker',
+            BUILTIN_AGENT_ID: ' 11111111-1111-4111-8111-111111111111 ',
             CORS_ORIGINS: 'http://a.local, http://b.local',
         });
 
@@ -49,7 +51,21 @@ describe('readServerEnv', () => {
         expect(env.logFormat).toBe('json');
         expect(env.logLevel).toBe('debug');
         expect(env.serverRole).toBe('worker');
+        expect(env.builtinAgentId).toBe('11111111-1111-4111-8111-111111111111');
         expect(env.jwtSecretUsesDefault).toBe(false);
         expect(env.corsOrigins).toEqual(['http://a.local', 'http://b.local']);
+    });
+
+    it('treats empty BUILTIN_AGENT_ID as null and rejects non-UUID values', () => {
+        const emptyEnv = readServerEnv({
+            DATABASE_URL: 'file:./test.db',
+            BUILTIN_AGENT_ID: '   ',
+        });
+        expect(emptyEnv.builtinAgentId).toBeNull();
+
+        expect(() => readServerEnv({
+            DATABASE_URL: 'file:./test.db',
+            BUILTIN_AGENT_ID: 'not-a-uuid',
+        })).toThrow(/BUILTIN_AGENT_ID must be a valid UUID/);
     });
 });

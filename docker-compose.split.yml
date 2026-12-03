@@ -15,6 +15,7 @@ services:
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       - ENABLE_AGENT_API=${ENABLE_AGENT_API:-true}
       - AGENT_SSE_ENABLED=${AGENT_SSE_ENABLED:-true}
+      - BUILTIN_AGENT_ID=${BUILTIN_AGENT_ID:-}
       - ENABLE_BUILTIN_WORKER=false
       - DB_INIT_ON_START=true
       - ALLOW_PRIVATE_MONITOR_TARGETS=${ALLOW_PRIVATE_MONITOR_TARGETS:-false}
@@ -50,6 +51,7 @@ services:
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       - ENABLE_AGENT_API=${ENABLE_AGENT_API:-true}
       - AGENT_SSE_ENABLED=${AGENT_SSE_ENABLED:-true}
+      - BUILTIN_AGENT_ID=${BUILTIN_AGENT_ID:-}
       - ENABLE_BUILTIN_WORKER=false
       - DB_INIT_ON_START=false
       - ALLOW_PRIVATE_MONITOR_TARGETS=${ALLOW_PRIVATE_MONITOR_TARGETS:-false}
@@ -74,7 +76,10 @@ services:
       timeout: 5s
       retries: 3
 
+  # Legacy builtin worker kept under the legacy-worker profile only for
+  # pre-soak rollback (PI-34); removed after the 24h soak completes.
   worker:
+    profiles: ["legacy-worker"]
     build:
       context: .
       dockerfile: ./server/Dockerfile
@@ -132,6 +137,7 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-info}
       - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
       - ENABLE_AGENT_API=${ENABLE_AGENT_API:-true}
+      - BUILTIN_AGENT_ID=${BUILTIN_AGENT_ID:-}
       - DB_INIT_ON_START=false
       - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-}
       - TELEGRAM_TIMEOUT_MS=${TELEGRAM_TIMEOUT_MS:-5000}

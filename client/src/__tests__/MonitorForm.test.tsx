@@ -29,6 +29,9 @@ describe('MonitorForm', () => {
             expect(agentsApi.get).toHaveBeenCalledWith('/');
         });
 
+        expect(screen.getByRole('option', { name: 'Control Plane' })).toBeInTheDocument();
+        expect(screen.queryByRole('option', { name: 'Builtin Worker' })).not.toBeInTheDocument();
+
         const nameInput = screen.getByPlaceholderText('My Website');
         fireEvent.change(nameInput, { target: { value: 'Auth monitor' } });
 

@@ -4,15 +4,18 @@ The remote agent of uptime-monitor-v2: one static binary that speaks the
 `/api/agent/*` protocol and runs HTTP/TCP/DNS checks, without Node.js or
 Docker. Target: small VPS and Raspberry Pi hosts.
 
-Status (2026-12-02): the only agent. Runs on `retzor-nl` (since 2026-12-01)
-and `ruvdsekb` (since 2026-12-02); release binaries come from GitHub releases
-`agent-rs-v<version>` (`.github/workflows/agent-rs-release.yml`); install and
-update: `docs/operations/agent-deployment-kit.md`.
+Status (2026-12-03): the only agent. Runs on `retzor-nl` (since 2026-12-01)
+and `ruvdsekb` (since 2026-12-02), and is replacing the control-plane builtin
+worker on `uptime-main` via `BUILTIN_AGENT_ID` (`systemd` service per
+`docs/operations/agent-deployment-kit.md`); release binaries come from GitHub
+releases `agent-rs-v<version>` (`.github/workflows/agent-rs-release.yml`).
 
-Decision (owner, 2026-12-02): the remote agent is Rust only. It started as a
-parity port of the TypeScript agent (`apps/agent`, removed on 2026-12-02 after
-`ruvdsekb` switched; see git history for it). The TS checker
-(`packages/checker`) stays, because the control plane's builtin worker uses it.
+Decision (owner, 2026-12-02 / 2026-12-03): the remote agent is Rust only. It
+started as a parity port of the TypeScript agent (`apps/agent`, removed on
+2026-12-02 after `ruvdsekb` switched; see git history for it). Under PI-34, the
+same binary also runs on the control-plane host for `agentId = null` monitors
+(`BUILTIN_AGENT_ID`); `packages/checker` and `ts_differential` stay until the
+24-hour production soak completes and Stage 2 removes the legacy builtin worker.
 Agent behaviour is no longer bound to TS parity: deliberate differences are
 listed below, and the differential test against the TS checker remains a
 regression guard for the check semantics both still share.

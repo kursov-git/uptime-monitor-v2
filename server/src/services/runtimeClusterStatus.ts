@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { PrismaClient } from '@prisma/client';
 import type { ServerRole } from '../lib/serverRoles';
 import { serverEnv } from '../lib/env';
 import { logger } from '../lib/logger';
@@ -112,6 +113,78 @@ export type RuntimeClusterStatus = {
     agentOfflineMonitor: ClusterRoleStatus;
     notifier: ClusterRoleStatus;
 };
+
+export type LocalAgentRuntimeStatus = {
+    configured: boolean;
+    agentId: string | null;
+    name: string | null;
+    status: string | null;
+    agentVersion: string | null;
+    lastSeen: string | null;
+    revokedAt: string | null;
+};
+
+export async function getLocalAgentRuntimeStatus(prismaClient: PrismaClient): Promise<LocalAgentRuntimeStatus> {
+    const agentId = serverEnv.builtinAgentId;
+    if (!agentId) {
+        return {
+            configured: false,
+            agentId: null,
+            name: null,
+            status: null,
+            agentVersion: null,
+            lastSeen: null,
+            revokedAt: null,
+        };
+    }
+
+    try {
+        const agent = await prismaClient.agent.findUnique({
+            where: { id: agentId },
+            select: {
+                id: true,
+                name: true,
+                status: true,
+                agentVersion: true,
+                lastSeen: true,
+                revokedAt: true,
+            },
+        });
+
+        if (!agent) {
+            return {
+                configured: true,
+                agentId,
+                name: null,
+                status: 'NOT_FOUND',
+                agentVersion: null,
+                lastSeen: null,
+                revokedAt: null,
+            };
+        }
+
+        return {
+            configured: true,
+            agentId: agent.id,
+            name: agent.name,
+            status: agent.status,
+            agentVersion: agent.agentVersion,
+            lastSeen: agent.lastSeen.toISOString(),
+            revokedAt: agent.revokedAt ? agent.revokedAt.toISOString() : null,
+        };
+    } catch (err) {
+        runtimeClusterLogger.warn({ err, agentId }, 'Failed to read local agent runtime status');
+        return {
+            configured: true,
+            agentId,
+            name: null,
+            status: 'UNAVAILABLE',
+            agentVersion: null,
+            lastSeen: null,
+            revokedAt: null,
+        };
+    }
+}
 
 function getRuntimeStatusDir() {
     if (serverEnv.databaseUrl.startsWith('file:/data/')) {

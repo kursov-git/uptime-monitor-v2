@@ -4,6 +4,7 @@ import { logAction } from './auditService';
 import { logger } from '../lib/logger';
 import { buildAgentOfflineMessage } from './notificationMessages';
 import { enqueueNotification } from './notifications';
+import { isBuiltinAgentId } from '../lib/builtinAgent';
 
 const DEFAULT_INTERVAL_MS = 10_000;
 const offlineMonitorLogger = logger.child({ component: 'agent-offline-monitor' });
@@ -117,14 +118,20 @@ export class AgentOfflineMonitorService {
             return;
         }
 
+        const needsUnassignedCount = agents.some((agent) => isBuiltinAgentId(agent.id));
+        const unassignedCount = needsUnassignedCount
+            ? await tx.monitor.count({ where: { agentId: null } })
+            : 0;
+
         for (const agent of agents) {
+            const monitorsCount = agent._count.monitors + (isBuiltinAgentId(agent.id) ? unassignedCount : 0);
             await enqueueNotification(tx, {
                 scope: 'SYSTEM',
                 monitorId: null,
                 eventType: 'AGENT_OFFLINE',
                 message: buildAgentOfflineMessage(agent.name, agent.lastSeen, agent.offlineAfterSec, {
                     appBaseUrl: settings.appBaseUrl,
-                    monitorsCount: agent._count.monitors,
+                    monitorsCount,
                 }),
             });
         }

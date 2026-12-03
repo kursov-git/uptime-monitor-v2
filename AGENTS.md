@@ -148,7 +148,8 @@ Supported modes:
 
 Current recommended production mode:
 - split runtime using `docker-compose.split.yml`
-- separate services for API, worker, retention, agent-offline-monitor, and notifier
+- separate services for API, retention, agent-offline-monitor, notifier, and client
+- control-plane monitor checks (`agentId = null`) are transitioning from `SERVER_ROLE=worker` (kept temporarily under `profiles: ["legacy-worker"]` for pre-soak rollback) to a local `uptime-agent-rs` systemd service configured via `BUILTIN_AGENT_ID`
 - alert state and queued notifications live in the DB (`MonitorAlertState`, `NotificationOutbox`), not in process memory; producers only enqueue, the `notifier` role sends (`docs/architecture/system-overview.md`, "Notification Flow")
 
 ### Remote Agents
@@ -274,7 +275,7 @@ Review these carefully before touching them.
 
 ### Health
 - `GET /health`
-- `GET /health/runtime`
+- `GET /health/runtime` (includes `localAgent` status when `BUILTIN_AGENT_ID` is configured)
 
 ## Agent Lifecycle Semantics
 

@@ -160,7 +160,7 @@ Core entities:
 
 Important relationships:
 - `Monitor.agentId` is nullable
-  - `null` means builtin worker
+  - `null` means "control plane" (executed by the local agent configured via `BUILTIN_AGENT_ID`, or the legacy builtin worker while the `legacy-worker` rollback path is kept)
   - non-null means assigned to a remote agent
 - `Monitor` also carries synthetic request configuration for ordinary HTTP/HTTPS checks:
   - `serviceName`
@@ -219,7 +219,31 @@ Important relationships:
    - lightweight service sections
    - per-monitor sparkline and incident strip
 
-### Builtin Worker Flow
+### Control-Plane Execution (`BUILTIN_AGENT_ID` vs Legacy Builtin Worker)
+
+Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) move from the Node/TS `CheckWorker` (`SERVER_ROLE=worker`) to the native Rust agent (`uptime-agent-rs`) running on the control-plane host.
+
+#### Chosen Assignment Mechanism (`BUILTIN_AGENT_ID`)
+- `Monitor.agentId = null` keeps meaning "run on the control plane" in the database and UI (`Control Plane` option in the monitor form).
+- When `BUILTIN_AGENT_ID` is set to the local `Agent` UUID:
+  - `GET /api/agent/jobs` returns both explicitly assigned monitors (`agentId = BUILTIN_AGENT_ID`) and unassigned monitors (`agentId = null`) to that agent only (other agents never receive `agentId = null` jobs).
+  - `POST /api/agent/results` accepts results for `agentId = null` monitors from `BUILTIN_AGENT_ID` only and records `CheckResult.agentId = BUILTIN_AGENT_ID` and `Check source: <local-agent-name>` in monitor notifications.
+  - Monitor create/update/toggle/delete endpoints route `agent.upsert` / `agent.delete` SSE events for `agentId = null` monitors to `BUILTIN_AGENT_ID` (and emit `delete` to the old executor + `upsert` to the new executor when switching between `null` and a remote agent).
+  - `agent-offline-monitor` and `POST /api/agent/heartbeat` include `agentId = null` monitors in `Assigned monitors` counts for `BUILTIN_AGENT_ID`, and `DELETE /api/agents/:id` blocks deleting the configured `BUILTIN_AGENT_ID`.
+- **Why chosen over the alternative (migrating `agentId = null` rows to a non-null local agent ID and making agent required in the form):**
+  - Zero DB migration on production SQLite and zero disruption to existing monitor records or API/UI contracts.
+  - Pre-soak rollback is instant and non-destructive: stop `uptime-agent-rs`, clear `BUILTIN_AGENT_ID`, and start the `legacy-worker` compose profile without rewriting monitor rows.
+
+#### Control-Plane Agent Hosting (`systemd` vs Compose Service)
+- `uptime-agent-rs` runs on the control-plane host as a hardened `systemd` unit (`uptime-agent-rs.service` per `docs/operations/agent-deployment-kit.md`) rather than a container in `docker-compose.split.yml`.
+- **Why chosen:** reuses the single static Rust binary (~3–6 MB RSS), release/rollback pipeline (`scripts/install-agent.sh`, `update-agent.sh`, `/var/lib/uptime-agent-rs/previous`), and strict `DynamicUser` sandbox; avoids compiling Rust inside Docker on the VPS; keeps agent lifecycle decoupled from `docker compose` API restarts.
+- **T049 (`AGENT_ALLOWLIST`) compatibility:** the local agent connects to `MAIN_SERVER_URL=https://ping-agent.ru` through the `client` nginx edge, so enabling `AGENT_ALLOWLIST` must include the local host/bridge source IP observed by `uptime-client` nginx in addition to remote agent IPs.
+- **Target guardrail & encryption parity:** the local agent's `ALLOW_PRIVATE_MONITOR_TARGETS` must match the control-plane server's `ALLOW_PRIVATE_MONITOR_TARGETS` (currently `false`), and `ENCRYPTION_KEY_1` must match `ENCRYPTION_KEY`.
+
+#### Transition State (Pre-Soak vs Post-Soak)
+- Before the 24-hour production soak finishes on `uptime-main`, `server/src/worker.ts`, `SERVER_ROLE=worker`, `packages/checker`, and `ts_differential` remain in the repository (with `worker` gated behind `profiles: ["legacy-worker"]` in `docker-compose.split.yml`) solely for rollback. They are removed in Stage 2 after soak verification.
+
+### Builtin Worker Flow (Legacy Rollback Only)
 
 1. Server starts with builtin worker enabled.
 2. `CheckWorker` schedules active monitors with `agentId = null`.
@@ -448,6 +472,7 @@ Returns:
 - active server role
 - runtime feature flags
 - status of worker, retention, agent-offline-monitor, and notifier services inside the current process
+- `localAgent`: configured status of `BUILTIN_AGENT_ID` from the DB (`configured`, `agentId`, `name`, `status`, `agentVersion`, `lastSeen`, `revokedAt`)
 - aggregated split-runtime role presence/freshness under `cluster`
 - lightweight runtime telemetry for:
   - browser SSE connections
@@ -513,7 +538,7 @@ One pattern: the native Rust agent as a hardened systemd service.
 Do not violate these without explicit migration work.
 
 - one monitor has one executor at a time
-- `agentId = null` means builtin worker
+- `agentId = null` means control-plane execution (`BUILTIN_AGENT_ID` local agent; legacy builtin worker only when rolling back before Stage 2 cleanup)
 - agent deletion must not destroy historical results
 - split runtime must remain supported
 - production env validation must fail early on bad config

@@ -122,13 +122,10 @@ class AgentSSEService {
     }
 
     private matchesAgent(evt: AgentEvent, agentId: string): boolean {
-        const targetAgentId = typeof evt.data === 'object'
-            && evt.data !== null
-            && 'agentId' in evt.data
-            && typeof evt.data.agentId === 'string'
-            ? evt.data.agentId
-            : undefined;
-        return !targetAgentId || targetAgentId === agentId;
+        if (typeof evt.data === 'object' && evt.data !== null && 'agentId' in evt.data) {
+            return evt.data.agentId === agentId;
+        }
+        return true;
     }
 
     private broadcast(evt: AgentEvent) {

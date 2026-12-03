@@ -74,7 +74,7 @@ describe('App routing', () => {
         });
     });
 
-    it('re-reads monitors every 30 s, since SSE does not carry worker or agent results in split runtime', () => {
+    it('re-reads monitors every 30 s, since browser SSE does not carry agent results', () => {
         vi.useFakeTimers();
         try {
             render(

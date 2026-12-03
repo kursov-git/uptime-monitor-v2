@@ -83,6 +83,16 @@ export const healthResponseSchema = z.object({
     timestamp: isoDate,
 });
 
+const localAgentRuntimeSchema = z.object({
+    configured: z.boolean(),
+    agentId: uuid.nullable(),
+    name: z.string().nullable(),
+    status: z.string().nullable(),
+    agentVersion: z.string().nullable(),
+    lastSeen: isoDate.nullable(),
+    revokedAt: isoDate.nullable(),
+});
+
 export const runtimeHealthResponseSchema = z.object({
     status: z.literal('ok'),
     timestamp: isoDate,
@@ -132,6 +142,7 @@ export const runtimeHealthResponseSchema = z.object({
     caches: z.object({
         publicStatus: publicStatusCacheSchema,
     }),
+    localAgent: localAgentRuntimeSchema,
     cluster: z.object({
         api: clusterProcessBaseSchema.extend({
             caches: z.object({

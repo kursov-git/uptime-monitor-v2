@@ -3,6 +3,7 @@ import { FastifyInstance } from 'fastify';
 import axios from 'axios';
 import { initApp } from '../index';
 import prisma from '../lib/prisma';
+import { serverEnv } from '../lib/env';
 import { hashAgentToken } from '../services/agentAuth';
 import { AgentOfflineMonitorService } from '../services/agentOfflineMonitor';
 import { DELIVERY_MAX_ATTEMPTS, NotificationDeliveryService } from '../services/notifications';
@@ -482,6 +483,74 @@ describe('Agent notification flows', () => {
         expect(mockedAxios.post).not.toHaveBeenCalled();
         const agent = await prisma.agent.findUniqueOrThrow({ where: { id: created.json().agent.id } });
         expect(agent.status).toBe('ONLINE');
+    });
+
+    it('attributes unassigned monitor alerts and offline/online counts to BUILTIN_AGENT_ID', async () => {
+        const rawToken = 'local-builtin-agent-token';
+        const previousLastSeen = new Date('2026-03-11T06:00:00.000Z');
+        const localAgent = await prisma.agent.create({
+            data: {
+                name: 'uptime-main',
+                tokenHash: hashAgentToken(rawToken),
+                status: 'ONLINE',
+                lastSeen: previousLastSeen,
+                lastSeenIp: '144.31.61.49',
+                offlineAfterSec: 90,
+            },
+        });
+
+        const monitor = await prisma.monitor.create({
+            data: {
+                name: 'Control Plane Target',
+                url: 'https://cp.example.com/health',
+                agentId: null,
+            },
+        });
+
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = localAgent.id;
+        try {
+            const resultRes = await app.inject({
+                method: 'POST',
+                url: '/api/agent/results',
+                headers: { Authorization: `Bearer ${rawToken}` },
+                payload: {
+                    results: [{
+                        idempotencyKey: 'cp-down-1',
+                        monitorId: monitor.id,
+                        isUp: false,
+                        responseTimeMs: 222,
+                        statusCode: 503,
+                        error: 'Expected status 200, got 503',
+                    }],
+                },
+            });
+            expect(resultRes.statusCode).toBe(200);
+            await deliver();
+            expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+            expect(mockedAxios.post.mock.calls[0]?.[1]?.text).toContain('Check source: uptime-main');
+
+            const offlineChanged = await new AgentOfflineMonitorService().tick(new Date('2026-03-11T06:05:00.000Z'));
+            expect(offlineChanged).toBe(1);
+            await deliver();
+            expect(mockedAxios.post).toHaveBeenCalledTimes(2);
+            expect(mockedAxios.post.mock.calls[1]?.[1]?.text).toContain('uptime-main');
+            expect(mockedAxios.post.mock.calls[1]?.[1]?.text).toContain('Assigned monitors: 1');
+
+            const heartbeatRes = await app.inject({
+                method: 'POST',
+                url: '/api/agent/heartbeat',
+                headers: { Authorization: `Bearer ${rawToken}` },
+                payload: { agentVersion: '1.1.0' },
+            });
+            expect(heartbeatRes.statusCode).toBe(200);
+            await deliver();
+            expect(mockedAxios.post).toHaveBeenCalledTimes(3);
+            expect(mockedAxios.post.mock.calls[2]?.[1]?.text).toContain('is ONLINE again');
+            expect(mockedAxios.post.mock.calls[2]?.[1]?.text).toContain('Assigned monitors: 1');
+        } finally {
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
     });
 
     it('acknowledges stored results even when alert processing fails for one of them', async () => {

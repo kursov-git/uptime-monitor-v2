@@ -27,6 +27,7 @@ describe('LoginPage', () => {
         expect(screen.getByRole('heading', { name: 'Ping Agent' })).toBeInTheDocument();
         expect(screen.getByText('Monitoring')).toBeInTheDocument();
         expect(screen.getByText('Execution')).toBeInTheDocument();
+        expect(screen.getByText('Control plane + remote agents')).toBeInTheDocument();
         expect(screen.getByText('Public surface')).toBeInTheDocument();
         expect(screen.getByTestId('login-submit')).toBeInTheDocument();
     });

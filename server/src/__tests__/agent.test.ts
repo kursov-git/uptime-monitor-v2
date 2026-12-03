@@ -2,7 +2,10 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 import { FastifyInstance } from 'fastify';
 import { initApp } from '../index';
 import prisma from '../lib/prisma';
+import { serverEnv } from '../lib/env';
+import { agentSseService } from '../services/agentSse';
 import { hashAgentToken } from '../services/agentAuth';
+import { createAdminToken, resetAuthTestState } from './authTestUtils';
 
 vi.mock('../services/geoip', () => ({
     resolveAgentGeo: vi.fn(() => ({
@@ -33,6 +36,7 @@ beforeEach(async () => {
     await prisma.apiKey.deleteMany();
     await prisma.user.deleteMany();
     await prisma.notificationSettings.deleteMany();
+    await resetAuthTestState();
 });
 
 describe('Agent API (Integration)', () => {
@@ -318,5 +322,163 @@ describe('Agent API (Integration)', () => {
         expect(updated.lastSeenIp).toBe('203.0.113.10');
         expect(updated.lastSeenCountry).toBe('RU');
         expect(updated.lastSeenCity).toBe('Moscow');
+    });
+
+    it('serves unassigned (agentId = null) monitors only to BUILTIN_AGENT_ID and accepts its results', async () => {
+        const localToken = 'local-agent-token';
+        const remoteToken = 'remote-agent-token';
+
+        const localAgent = await prisma.agent.create({
+            data: { name: 'uptime-main', tokenHash: hashAgentToken(localToken) },
+        });
+        const remoteAgent = await prisma.agent.create({
+            data: { name: 'ruvdsekb', tokenHash: hashAgentToken(remoteToken) },
+        });
+
+        const unassignedMonitor = await prisma.monitor.create({
+            data: { name: 'Unassigned Control Plane', url: 'https://example.com/cp', agentId: null },
+        });
+        const localAssignedMonitor = await prisma.monitor.create({
+            data: { name: 'Local Explicit', url: 'https://example.com/local-explicit', agentId: localAgent.id },
+        });
+        const remoteAssignedMonitor = await prisma.monitor.create({
+            data: { name: 'Remote Explicit', url: 'https://example.com/remote-explicit', agentId: remoteAgent.id },
+        });
+
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = localAgent.id;
+        try {
+            const localJobsRes = await app.inject({
+                method: 'GET',
+                url: '/api/agent/jobs',
+                headers: { Authorization: `Bearer ${localToken}` },
+            });
+            expect(localJobsRes.statusCode).toBe(200);
+            const localJobIds = JSON.parse(localJobsRes.body).jobs.map((j: { monitorId: string }) => j.monitorId);
+            expect(localJobIds).toEqual([unassignedMonitor.id, localAssignedMonitor.id]);
+
+            const remoteJobsRes = await app.inject({
+                method: 'GET',
+                url: '/api/agent/jobs',
+                headers: { Authorization: `Bearer ${remoteToken}` },
+            });
+            expect(remoteJobsRes.statusCode).toBe(200);
+            const remoteJobIds = JSON.parse(remoteJobsRes.body).jobs.map((j: { monitorId: string }) => j.monitorId);
+            expect(remoteJobIds).toEqual([remoteAssignedMonitor.id]);
+
+            const localResultRes = await app.inject({
+                method: 'POST',
+                url: '/api/agent/results',
+                headers: { Authorization: `Bearer ${localToken}` },
+                payload: {
+                    results: [{
+                        idempotencyKey: 'local-unassigned-1',
+                        monitorId: unassignedMonitor.id,
+                        isUp: true,
+                        responseTimeMs: 35,
+                        statusCode: 200,
+                    }],
+                },
+            });
+            expect(localResultRes.statusCode).toBe(200);
+            expect(JSON.parse(localResultRes.body)).toEqual({
+                acceptedCount: 1,
+                duplicateCount: 0,
+                failed: [],
+            });
+
+            const remoteResultRes = await app.inject({
+                method: 'POST',
+                url: '/api/agent/results',
+                headers: { Authorization: `Bearer ${remoteToken}` },
+                payload: {
+                    results: [{
+                        idempotencyKey: 'remote-unassigned-1',
+                        monitorId: unassignedMonitor.id,
+                        isUp: true,
+                        responseTimeMs: 35,
+                        statusCode: 200,
+                    }],
+                },
+            });
+            expect(remoteResultRes.statusCode).toBe(200);
+            expect(JSON.parse(remoteResultRes.body)).toEqual({
+                acceptedCount: 0,
+                duplicateCount: 0,
+                failed: [{ idempotencyKey: 'remote-unassigned-1', reason: 'MONITOR_NOT_ASSIGNED_TO_AGENT' }],
+            });
+        } finally {
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
+    });
+
+    it('routes SSE updates for agentId = null monitors to BUILTIN_AGENT_ID only', async () => {
+        const adminToken = await createAdminToken(app, 'sse-admin');
+        const localAgent = await prisma.agent.create({
+            data: { name: 'uptime-main', tokenHash: hashAgentToken('local-sse-token') },
+        });
+        const remoteAgent = await prisma.agent.create({
+            data: { name: 'ruvdsekb', tokenHash: hashAgentToken('remote-sse-token') },
+        });
+
+        const publishSpy = vi.spyOn(agentSseService, 'publish');
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = localAgent.id;
+        try {
+            const createRes = await app.inject({
+                method: 'POST',
+                url: '/api/monitors/',
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { name: 'CP Monitor', url: 'https://example.com/cp-sse', agentId: null },
+            });
+            expect(createRes.statusCode).toBe(201);
+            const monitorId = JSON.parse(createRes.body).id as string;
+            expect(publishSpy).toHaveBeenLastCalledWith('monitor.upsert', { monitorId, agentId: localAgent.id });
+
+            const moveToRemoteRes = await app.inject({
+                method: 'PUT',
+                url: `/api/monitors/${monitorId}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { agentId: remoteAgent.id },
+            });
+            expect(moveToRemoteRes.statusCode).toBe(200);
+            expect(publishSpy).toHaveBeenCalledWith('monitor.delete', { monitorId, agentId: localAgent.id });
+            expect(publishSpy).toHaveBeenCalledWith('monitor.upsert', { monitorId, agentId: remoteAgent.id });
+
+            const moveBackToLocalRes = await app.inject({
+                method: 'PUT',
+                url: `/api/monitors/${monitorId}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+                payload: { agentId: null },
+            });
+            expect(moveBackToLocalRes.statusCode).toBe(200);
+            expect(publishSpy).toHaveBeenCalledWith('monitor.delete', { monitorId, agentId: remoteAgent.id });
+            expect(publishSpy).toHaveBeenCalledWith('monitor.upsert', { monitorId, agentId: localAgent.id });
+
+            const toggleRes = await app.inject({
+                method: 'PATCH',
+                url: `/api/monitors/${monitorId}/toggle`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+            });
+            expect(toggleRes.statusCode).toBe(200);
+            expect(publishSpy).toHaveBeenLastCalledWith('monitor.delete', { monitorId, agentId: localAgent.id });
+
+            const deleteRes = await app.inject({
+                method: 'DELETE',
+                url: `/api/monitors/${monitorId}`,
+                headers: { Authorization: `Bearer ${adminToken}` },
+            });
+            expect(deleteRes.statusCode).toBe(200);
+            expect(publishSpy).toHaveBeenLastCalledWith('monitor.delete', { monitorId, agentId: localAgent.id });
+
+            // Events with explicit agentId: null never match an unrelated agent on replay.
+            agentSseService.publish('monitor.upsert', { monitorId: 'null-id', agentId: null });
+            const replayRemote = agentSseService.replaySince(remoteAgent.id, 0);
+            const replayLocal = agentSseService.replaySince(localAgent.id, 0);
+            expect(replayLocal.replayed).toBeGreaterThan(replayRemote.replayed);
+        } finally {
+            publishSpy.mockRestore();
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
     });
 });

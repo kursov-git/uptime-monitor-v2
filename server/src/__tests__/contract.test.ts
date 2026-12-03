@@ -4,6 +4,7 @@ import { FastifyInstance } from 'fastify';
 import bcrypt from 'bcrypt';
 import { initApp } from '../index';
 import prisma from '../lib/prisma';
+import { serverEnv } from '../lib/env';
 import {
     agentHeartbeatResponseSchema,
     agentJobsResponseSchema,
@@ -48,6 +49,25 @@ describe('API Contract', () => {
         expect(normalizeForSnapshot(parsed)).toMatchSnapshot();
     });
 
+    it('reports localAgent status in /health/runtime when BUILTIN_AGENT_ID is configured', async () => {
+        const { agent } = await createAgentToken('uptime-main');
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = agent.id;
+        try {
+            const res = await app.inject({ method: 'GET', url: '/health/runtime' });
+            expect(res.statusCode).toBe(200);
+            const parsed = runtimeHealthResponseSchema.parse(JSON.parse(res.body));
+            expect(parsed.localAgent).toMatchObject({
+                configured: true,
+                agentId: agent.id,
+                name: 'uptime-main',
+                status: 'ONLINE',
+            });
+        } finally {
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
+    });
+
     it('validates /health/runtime response shape', async () => {
         const res = await app.inject({ method: 'GET', url: '/health/runtime' });
         expect(res.statusCode).toBe(200);
@@ -56,6 +76,25 @@ describe('API Contract', () => {
         const parsed = runtimeHealthResponseSchema.parse(body);
 
         expect(normalizeForSnapshot(parsed)).toMatchSnapshot();
+    });
+
+    it('reports localAgent status in /health/runtime when BUILTIN_AGENT_ID is configured', async () => {
+        const { agent } = await createAgentToken('uptime-main');
+        const previousBuiltinId = serverEnv.builtinAgentId;
+        serverEnv.builtinAgentId = agent.id;
+        try {
+            const res = await app.inject({ method: 'GET', url: '/health/runtime' });
+            expect(res.statusCode).toBe(200);
+            const parsed = runtimeHealthResponseSchema.parse(JSON.parse(res.body));
+            expect(parsed.localAgent).toMatchObject({
+                configured: true,
+                agentId: agent.id,
+                name: 'uptime-main',
+                status: 'ONLINE',
+            });
+        } finally {
+            serverEnv.builtinAgentId = previousBuiltinId;
+        }
     });
 
     it('validates auth login and /me contracts', async () => {

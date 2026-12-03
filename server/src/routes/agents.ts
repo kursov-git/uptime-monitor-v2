@@ -5,6 +5,8 @@ import prisma from '../lib/prisma';
 import { authenticateJWT, blockApiKeyWrites, requireAdmin } from '../lib/auth';
 import { hashAgentToken } from '../services/agentAuth';
 import { logAction } from '../services/auditService';
+import { isBuiltinAgentId } from '../lib/builtinAgent';
+import { serverEnv } from '../lib/env';
 
 const createSchema = z.object({
     name: z.string().min(2).max(128),
@@ -26,29 +28,44 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
     fastify.get('/', {
         preHandler: [authenticateJWT, requireAdmin],
     }, async () => {
-        return prisma.agent.findMany({
-            select: {
-                id: true,
-                name: true,
-                status: true,
-                agentVersion: true,
-                heartbeatIntervalSec: true,
-                offlineAfterSec: true,
-                lastSeen: true,
-                lastSeenIp: true,
-                lastSeenCountry: true,
-                lastSeenCity: true,
-                revokedAt: true,
-                createdAt: true,
-                updatedAt: true,
-                _count: {
-                    select: {
-                        monitors: true,
+        const [agents, unassignedCount] = await Promise.all([
+            prisma.agent.findMany({
+                select: {
+                    id: true,
+                    name: true,
+                    status: true,
+                    agentVersion: true,
+                    heartbeatIntervalSec: true,
+                    offlineAfterSec: true,
+                    lastSeen: true,
+                    lastSeenIp: true,
+                    lastSeenCountry: true,
+                    lastSeenCity: true,
+                    revokedAt: true,
+                    createdAt: true,
+                    updatedAt: true,
+                    _count: {
+                        select: {
+                            monitors: true,
+                        },
                     },
                 },
-            },
-            orderBy: { createdAt: 'asc' },
-        });
+                orderBy: { createdAt: 'asc' },
+            }),
+            serverEnv.builtinAgentId
+                ? prisma.monitor.count({ where: { agentId: null } })
+                : Promise.resolve(0),
+        ]);
+
+        if (!serverEnv.builtinAgentId || unassignedCount === 0) {
+            return agents;
+        }
+
+        return agents.map((agent) => (
+            isBuiltinAgentId(agent.id)
+                ? { ...agent, _count: { monitors: agent._count.monitors + unassignedCount } }
+                : agent
+        ));
     });
 
     fastify.post('/', {
@@ -207,6 +224,12 @@ export default async function agentsRoutes(fastify: FastifyInstance) {
 
         if (!existing) {
             return reply.status(404).send({ error: 'Agent not found' });
+        }
+
+        if (isBuiltinAgentId(id)) {
+            return reply.status(409).send({
+                error: 'Agent is configured as BUILTIN_AGENT_ID. Reconfigure BUILTIN_AGENT_ID before deleting this agent.',
+            });
         }
 
         if (existing._count.monitors > 0) {

@@ -15,6 +15,7 @@ const rawEnvSchema = z.object({
     TRUST_PROXY: z.string().optional(),
     ENABLE_AGENT_API: z.string().optional(),
     AGENT_SSE_ENABLED: z.string().optional(),
+    BUILTIN_AGENT_ID: z.string().optional(),
     ENABLE_BUILTIN_WORKER: z.string().optional(),
     ALLOW_PRIVATE_MONITOR_TARGETS: z.string().optional(),
     LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
@@ -33,6 +34,7 @@ export interface ServerEnv {
     trustProxy: boolean;
     enableAgentApi: boolean;
     agentSseEnabled: boolean;
+    builtinAgentId: string | null;
     enableBuiltinWorker: boolean;
     allowPrivateMonitorTargets: boolean;
     logLevel: (typeof LOG_LEVELS)[number];
@@ -46,6 +48,15 @@ function defaultJwtSecret(nodeEnv: ServerEnv['nodeEnv']): string {
     }
 
     return 'development-secret-change-in-production';
+}
+
+function parseOptionalUuidEnv(rawValue: string | undefined, name: string): string | null {
+    const trimmed = rawValue?.trim();
+    if (!trimmed) {
+        return null;
+    }
+
+    return z.string().uuid(`${name} must be a valid UUID`).parse(trimmed);
 }
 
 export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEnv {
@@ -68,6 +79,7 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
         trustProxy: parseBoolEnv(raw.TRUST_PROXY, false),
         enableAgentApi: parseBoolEnv(raw.ENABLE_AGENT_API, true),
         agentSseEnabled: parseBoolEnv(raw.AGENT_SSE_ENABLED, true),
+        builtinAgentId: parseOptionalUuidEnv(raw.BUILTIN_AGENT_ID, 'BUILTIN_AGENT_ID'),
         enableBuiltinWorker: parseBoolEnv(raw.ENABLE_BUILTIN_WORKER, true),
         allowPrivateMonitorTargets: parseBoolEnv(raw.ALLOW_PRIVATE_MONITOR_TARGETS, false),
         logLevel: raw.LOG_LEVEL ?? (nodeEnv === 'test' ? 'warn' : 'info'),

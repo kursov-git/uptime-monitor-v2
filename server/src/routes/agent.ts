@@ -13,6 +13,7 @@ import { resolveAgentGeo } from '../services/geoip';
 import { buildAgentOnlineMessage } from '../services/notificationMessages';
 import { MONITOR_ALERT_SELECT, MONITOR_CHECK_SELECT } from '../lib/monitorSelect';
 import { logger } from '../lib/logger';
+import { monitorWhereForAgent } from '../lib/builtinAgent';
 
 const agentRouteLogger = logger.child({ component: 'agent-routes' });
 import { buildAcceptedAgentResults, buildAgentJobsResponse, buildFlappingCheckContext } from './agentRouteModel';
@@ -53,7 +54,7 @@ async function enqueueAgentOnlineNotification(
 ): Promise<void> {
     const [settings, monitorsCount] = await Promise.all([
         tx.notificationSettings.findFirst(),
-        tx.monitor.count({ where: { agentId: agent.id } }),
+        tx.monitor.count({ where: monitorWhereForAgent(agent.id) }),
     ]);
 
     if (!settings) {
@@ -123,7 +124,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
         const jobs = await prisma.monitor.findMany({
             where: {
                 isActive: true,
-                agentId: agent.id,
+                ...monitorWhereForAgent(agent.id),
             },
             select: MONITOR_CHECK_SELECT,
             orderBy: { createdAt: 'asc' },
@@ -154,7 +155,7 @@ export default async function agentRoutes(fastify: FastifyInstance) {
         const allowedMonitors = await prisma.monitor.findMany({
             where: {
                 id: { in: monitorIds },
-                agentId: agent.id,
+                ...monitorWhereForAgent(agent.id),
             },
             select: MONITOR_ALERT_SELECT,
         });

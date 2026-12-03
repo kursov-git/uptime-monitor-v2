@@ -195,7 +195,7 @@ export default function MonitorForm({ monitor, onSubmit, onCancel, onToggle }: M
                                             value={formData.agentId || ''}
                                             onChange={e => update('agentId', e.target.value)}
                                         >
-                                            <option value="">Builtin Worker</option>
+                                            <option value="">Control Plane</option>
                                             {agents.map(agent => (
                                                 <option key={agent.id} value={agent.id}>
                                                     {agent.name} ({agent.status})

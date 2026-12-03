@@ -39,7 +39,7 @@ export default function LoginPage() {
                         </div>
                         <div className="login-meta-card">
                             <span>Execution</span>
-                            <strong>Builtin worker + remote agents</strong>
+                            <strong>Control plane + remote agents</strong>
                         </div>
                         <div className="login-meta-card">
                             <span>Public surface</span>

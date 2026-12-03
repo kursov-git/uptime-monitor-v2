@@ -76,5 +76,7 @@ describe('MonitorCard', () => {
         expect(screen.getByText('SSL expires in 7 days')).toBeInTheDocument();
         expect(screen.getByText('Service')).toBeInTheDocument();
         expect(screen.getByText('Core Web')).toBeInTheDocument();
+        expect(screen.getByText('Control Plane')).toBeInTheDocument();
+        expect(screen.queryByText('Builtin Worker')).not.toBeInTheDocument();
     });
 });

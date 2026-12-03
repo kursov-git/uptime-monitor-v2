@@ -300,7 +300,7 @@ export default function MonitorHistory({ onBack }: { onBack: () => void }) {
                         </div>
                         <div className="monitor-meta-pill">
                             <span>Executor</span>
-                            <strong>{monitor.agentName || 'Builtin Worker'}</strong>
+                            <strong>{monitor.agentName || 'Control Plane'}</strong>
                         </div>
                         {monitor.isPublic && (
                             <div className="monitor-meta-pill success">

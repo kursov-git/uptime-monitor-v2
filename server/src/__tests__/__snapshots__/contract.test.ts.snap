@@ -79,6 +79,15 @@ exports[`API Contract > validates /health/runtime response shape 1`] = `
       "updatedAt": null,
     },
   },
+  "localAgent": {
+    "agentId": null,
+    "agentVersion": null,
+    "configured": false,
+    "lastSeen": null,
+    "name": null,
+    "revokedAt": null,
+    "status": null,
+  },
   "runtime": {
     "agentApiEnabled": true,
     "agentSseEnabled": true,
