@@ -37,7 +37,7 @@ const DEFAULT_ACCEPT_ENCODING: &str = "gzip, compress, deflate, br";
 const MAX_RETRIES: u32 = 3;
 const MAX_REDIRECTS: u32 = 21;
 /// Response bodies larger than this fail the check instead of exhausting RAM
-/// on small hosts. Parity: `MAX_RESPONSE_BYTES` in packages/checker/src/httpClient.ts.
+/// on small hosts. Ported from `MAX_RESPONSE_BYTES` in packages/checker/src/httpClient.ts.
 pub const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
 /// Error code of a response over `MAX_RESPONSE_BYTES`. Not retried: the same
 /// target would be downloaded again up to three times (axios-retry retries it;

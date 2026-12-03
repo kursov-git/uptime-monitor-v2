@@ -11,9 +11,6 @@ import { FlappingService } from '../services/flapping';
 import { createAdminToken, resetAuthTestState } from './authTestUtils';
 
 vi.mock('axios');
-vi.mock('@uptime-monitor/checker', () => ({
-    performCheck: vi.fn(),
-}));
 const mockedAxios = vi.mocked(axios, true);
 
 let app: FastifyInstance;
@@ -379,29 +376,21 @@ describe('Agent notification flows', () => {
         expect(mockedAxios.post.mock.calls.map((call) => call[1]?.text)).toEqual(['down', 'down', 'up']);
     });
 
-    it('serves builtin-worker alert state from the DB to a separate API instance', async () => {
-        const { performCheck } = await import('@uptime-monitor/checker');
-        vi.mocked(performCheck).mockResolvedValue({
-            isUp: false,
-            responseTimeMs: 12,
-            statusCode: 502,
-            error: 'Expected status 200, got 502',
-            ssl: null,
-        });
+    it('serves alert state written by another process from the DB to the API instance', async () => {
         await prisma.notificationSettings.updateMany({ data: { flappingFailCount: 3 } });
         const monitor = await prisma.monitor.create({
             data: { name: 'Builtin API', url: 'https://builtin.example.com/health' },
         });
 
-        // The worker gets its own module graph: in split runtime it is a separate
-        // process, so it shares nothing with the API but the database.
+        // A separate module graph stands in for another process (in split
+        // runtime alert state is shared only through the database).
         vi.resetModules();
-        const { CheckWorker } = await import('../worker');
-        const { default: workerPrisma } = await import('../lib/prisma');
-        const worker = new CheckWorker(workerPrisma);
-        await worker.runMonitorCheck(monitor);
-        await worker.runMonitorCheck(monitor);
-        await workerPrisma.$disconnect();
+        const { FlappingService: OtherFlappingService } = await import('../services/flapping');
+        const { default: otherPrisma } = await import('../lib/prisma');
+        const other = new OtherFlappingService(otherPrisma);
+        await other.handleCheckResult(monitor, false, 'Expected status 200, got 502', { statusCode: 502, responseTimeMs: 12 });
+        await other.handleCheckResult(monitor, false, 'Expected status 200, got 502', { statusCode: 502, responseTimeMs: 12 });
+        await otherPrisma.$disconnect();
 
         const adminToken = await createAdminToken(app, 'split-admin');
         const list = await app.inject({

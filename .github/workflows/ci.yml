@@ -33,12 +33,7 @@ jobs:
         run: npm ci
 
       - name: Build Shared Packages
-        run: |
-          npm --prefix packages/shared run build
-          npm --prefix packages/checker run build
-
-      - name: Checker Tests
-        run: npm --prefix packages/checker run test
+        run: npm --prefix packages/shared run build
 
       - name: Server Tests With Coverage
         run: npm --prefix server run test:integration
@@ -88,21 +83,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Setup Node
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-
-      # The TS checker build is the reference for the differential parity test.
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: Build Shared Packages
-        run: |
-          npm --prefix packages/shared run build
-          npm --prefix packages/checker run build
-
       - name: Install Rust Toolchain
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
@@ -120,10 +100,6 @@ jobs:
       - name: Rust Agent Tests
         working-directory: apps/agent-rs
         run: cargo test --locked
-
-      - name: Rust Agent TS Differential Parity
-        working-directory: apps/agent-rs
-        run: cargo test --locked --test ts_differential -- --ignored --nocapture
 
       - name: Rust Agent Static Build (x86_64)
         run: apps/agent-rs/scripts/build-release.sh x86_64
@@ -165,9 +141,7 @@ jobs:
         run: npm --prefix e2e exec playwright install --with-deps chromium
 
       - name: Build Shared Packages
-        run: |
-          npm --prefix packages/shared run build
-          npm --prefix packages/checker run build
+        run: npm --prefix packages/shared run build
 
       - name: E2E Tests
         run: npm --prefix e2e run test

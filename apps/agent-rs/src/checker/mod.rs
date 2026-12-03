@@ -1,4 +1,4 @@
-//! Check engine. Parity: `packages/checker/src/index.ts`.
+//! Check engine. Ported from `packages/checker/src/index.ts`.
 
 pub mod body;
 pub mod dns;

@@ -66,7 +66,7 @@ export function buildMonitorDownMessage(
     const lines = [
         `🔴 <b>${escapeHtml(monitor.name)}</b> is DOWN`,
         `URL: ${escapeHtml(monitor.url)}`,
-        `Check source: ${escapeHtml(context.executorLabel ?? 'builtin worker')}`,
+        `Check source: ${escapeHtml(context.executorLabel ?? 'control plane')}`,
         `Failures: ${consecutiveFailures}`,
         `Down for: ${Math.round(downTimeSec)}s`,
     ];
@@ -97,7 +97,7 @@ export function buildMonitorRecoveryMessage(
     const lines = [
         `✅ <b>${escapeHtml(monitor.name)}</b> recovered`,
         `URL: ${escapeHtml(monitor.url)}`,
-        `Check source: ${escapeHtml(context.executorLabel ?? 'builtin worker')}`,
+        `Check source: ${escapeHtml(context.executorLabel ?? 'control plane')}`,
         `Down checks: ${consecutiveFailures}`,
     ];
 

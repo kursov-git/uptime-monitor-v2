@@ -58,7 +58,6 @@ Compose project location:
 
 Services expected there:
 - `uptime-server-api` (`BUILTIN_AGENT_ID` = UUID of the agent record `uptime-main`, `99079aa7-184e-4c33-9e22-359cca281e2f`, since 2026-12-03 11:19 UTC)
-- no `uptime-server-worker` container since 2026-12-03 11:19 UTC: the legacy builtin worker stays in compose under `profiles: ["legacy-worker"]` only for pre-soak rollback until Stage 2 cleanup (PI-34)
 - `uptime-server-retention`
 - `uptime-server-agent-offline` (with `BUILTIN_AGENT_ID` matching `server`)
 - `uptime-server-notifier` (since 2026-12-02, PI-33: sends queued Telegram/Zulip notifications)
@@ -93,9 +92,8 @@ Operationally restricted surfaces:
 Current runtime telemetry (`/health/runtime`):
 - returns per-service health with a top-level `cluster` section aggregating all split-runtime containers
 - each service writes its runtime state every 5 s to `/data/runtime-status/<role>.json` on the shared volume; the API container reads the latest file of each role (stale after 20 s)
-- `cluster.api` / `cluster.worker` / `cluster.retention` / `cluster.agentOfflineMonitor` / `cluster.notifier` — each reports `present`, `fresh`, `hostname`, `pid`, `startedAt`, `updatedAt`, and role-specific status
+- `cluster.api` / `cluster.retention` / `cluster.agentOfflineMonitor` / `cluster.notifier` — each reports `present`, `fresh`, `hostname`, `pid`, `startedAt`, `updatedAt`, and role-specific status
 - `localAgent` — reports DB-backed state of the configured `BUILTIN_AGENT_ID` local agent (`configured`, `agentId`, `name`, `status`, `agentVersion`, `lastSeen`, `revokedAt`)
-- `cluster.worker.status` includes `scheduledMonitors`, `lastCheckMonitorId`, `lastCheckMonitorName`, `syncLoopActive`
 - `cluster.retention.status` includes `lastDeletedCheckResults`, `lastRetentionDays`, `lastBusyRetryCount`
 - `cluster.agentOfflineMonitor.status` includes `lastMarkedOfflineCount`
 - `cluster.notifier.status` includes `pendingCount`, `lastSentCount`, `lastFailedCount`, `lastError`
@@ -103,15 +101,15 @@ Current runtime telemetry (`/health/runtime`):
 - `caches.publicStatus` reports cache hit/miss/stale-serve counts with a 5-second TTL
 
 Observed production configuration (2026-05-14):
-- `SERVER_ROLE=api`, `DB_INIT_ON_START=false`, `ENABLE_BUILTIN_WORKER=false`
+- `SERVER_ROLE=api`, `DB_INIT_ON_START=false`
 - `TRUST_PROXY=true`, `LOG_FORMAT=json`, `LOG_LEVEL=info`
 - `ENABLE_AGENT_API=true`, `AGENT_SSE_ENABLED=true`
 - `CORS_ORIGINS=https://ping-agent.ru,https://www.ping-agent.ru`
 - `ALLOW_PRIVATE_MONITOR_TARGETS=false`
-- `BUILTIN_AGENT_ID=<local-agent-uuid>` (once local `uptime-agent-rs` replaces `worker`)
+- `BUILTIN_AGENT_ID=99079aa7-184e-4c33-9e22-359cca281e2f` (agent `uptime-main`, since 2026-12-03)
 - `DATABASE_URL=file:/data/uptime.db`
 - retention configured to 5 days (not the schema default of 30)
-- 2 builtin-worker monitors: `auth.alutech24.com`, `auth.alutech24.by`
+- 2 control-plane monitors (`agentId = null`, run by agent `uptime-main`): `auth.alutech24.com`, `auth.alutech24.by`
 
 Edge hardening capabilities now available in the `client` nginx container:
 - `ADMIN_ALLOWLIST` for browser UI and non-agent `/api/*`
@@ -145,7 +143,7 @@ Current HTTPS monitor capabilities:
 
 Current synthetic HTTP monitor capabilities:
 - ordinary monitors can send raw request bodies for body-capable methods
-- request bodies are supported in both builtin worker and remote-agent execution paths
+- request bodies are sent by the agent (local or remote)
 - JSON payload validation is enforced at save time when monitor headers declare `Content-Type: application/json`
 
 ### Retired Agent Host: `cloudruvm1`
@@ -315,13 +313,13 @@ Disk usage:
 - `ssh uptime-main 'sudo docker exec uptime-server-api df -h /data'`
 
 Container logs:
-- `ssh uptime-main 'sudo docker logs --tail=50 uptime-server-worker'`
+- `ssh uptime-main 'sudo journalctl -u uptime-agent-rs -n 50 --no-pager'` (local agent)
 - `ssh uptime-main 'sudo docker logs --tail=50 uptime-server-api'`
 
 Check recent agent activity:
 - look for connected trusted agents in `agentSse.currentClients`
 - compare runtime state with the expected inventory above before assuming an agent outage
-- recent worker logs for check results via `sudo docker logs --tail=20 uptime-server-worker`
+- control-plane checks: `localAgent` in `/health/runtime` and `journalctl -u uptime-agent-rs`
 
 ### Control plane (legacy/root user, for reference)
 

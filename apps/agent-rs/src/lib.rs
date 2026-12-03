@@ -4,6 +4,9 @@
 //! - `apps/agent/src/{config,agentProtocol,index}.ts` -> [`config`], [`protocol`], [`runtime`]
 //! - `packages/checker/src/*.ts` -> [`checker`]
 //!
+//! The TypeScript sources named in this crate's comments (`packages/checker`,
+//! `apps/agent`) were removed (2026-12-03, PI-34); they remain in git history.
+//!
 //! Every intentional difference from the TypeScript behaviour is listed in
 //! `apps/agent-rs/README.md` ("Known differences").
 

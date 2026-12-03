@@ -9,7 +9,6 @@ cd "$SERVER_DIR"
 export DATABASE_URL="file:./e2e.db"
 export ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin123}"
 export JWT_SECRET="${JWT_SECRET:-e2e-jwt-secret}"
-export ENABLE_BUILTIN_WORKER="false"
 
 rm -f e2e.db e2e.db-journal
 npx prisma db push

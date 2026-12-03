@@ -4,7 +4,6 @@ import jwt from '@fastify/jwt';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import prisma, { ensurePrismaSqliteTuned } from './lib/prisma';
-import { CheckWorker } from './worker';
 import { RetentionService } from './services/retentionService';
 import { AgentOfflineMonitorService } from './services/agentOfflineMonitor';
 import { NotificationDeliveryService } from './services/notifications';
@@ -71,10 +70,8 @@ fastify.get('/health/runtime', async () => {
         runtime: {
             agentApiEnabled: env.enableAgentApi,
             agentSseEnabled: env.agentSseEnabled,
-            builtinWorkerEnabled: env.enableBuiltinWorker,
         },
         services: {
-            worker: worker.getStatus(),
             retention: retentionService.getStatus(),
             agentOfflineMonitor: agentOfflineMonitorService.getStatus(),
             notifier: notificationDeliveryService.getStatus(),
@@ -118,7 +115,6 @@ export async function initApp() {
     return fastify;
 }
 
-const worker = new CheckWorker(prisma);
 const retentionService = new RetentionService(prisma);
 const agentOfflineMonitorService = new AgentOfflineMonitorService();
 const notificationDeliveryService = new NotificationDeliveryService(prisma);
@@ -127,10 +123,8 @@ const runtimeStatusPublisher = new RuntimeStatusPublisher(env.serverRole, () => 
     runtime: {
         agentApiEnabled: env.enableAgentApi,
         agentSseEnabled: env.agentSseEnabled,
-        builtinWorkerEnabled: env.enableBuiltinWorker,
     },
     services: {
-        worker: worker.getStatus(),
         retention: retentionService.getStatus(),
         agentOfflineMonitor: agentOfflineMonitorService.getStatus(),
         notifier: notificationDeliveryService.getStatus(),
@@ -148,11 +142,6 @@ async function startApiServer() {
 }
 
 async function startBackgroundRole(role: Exclude<ServerRole, 'all' | 'api'>) {
-    if (role === 'worker') {
-        await worker.start();
-        return;
-    }
-
     if (role === 'retention') {
         retentionService.start();
         return;
@@ -187,12 +176,6 @@ async function start() {
         }
 
         if (env.serverRole === 'all') {
-            if (env.enableBuiltinWorker) {
-                await worker.start();
-            } else {
-                fastify.log.info('Builtin worker disabled by ENABLE_BUILTIN_WORKER=false');
-            }
-
             retentionService.start();
             notificationDeliveryService.start();
 
@@ -219,7 +202,6 @@ async function shutdown(signal: string) {
 
     shutdownPromise = (async () => {
         fastify.log.info({ signal }, 'Shutting down gracefully');
-        worker.stop();
         retentionService.stop();
         agentOfflineMonitorService.stop();
         notificationDeliveryService.stop();

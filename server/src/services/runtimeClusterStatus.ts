@@ -21,21 +21,8 @@ type RuntimeSnapshot = {
     runtime: {
         agentApiEnabled: boolean;
         agentSseEnabled: boolean;
-        builtinWorkerEnabled: boolean;
     };
     services: {
-        worker: {
-            running: boolean;
-            scheduledMonitors: number;
-            syncLoopActive: boolean;
-            lastRefreshAt: string | null;
-            lastRefreshDurationMs: number | null;
-            lastRefreshError: string | null;
-            lastCheckCompletedAt: string | null;
-            lastCheckMonitorId: string | null;
-            lastCheckMonitorName: string | null;
-            lastCheckError: string | null;
-        };
         retention: {
             running: boolean;
             lastRunAt: string | null;
@@ -108,7 +95,6 @@ type ClusterApiStatus = {
 
 export type RuntimeClusterStatus = {
     api: ClusterApiStatus;
-    worker: ClusterRoleStatus;
     retention: ClusterRoleStatus;
     agentOfflineMonitor: ClusterRoleStatus;
     notifier: ClusterRoleStatus;
@@ -279,10 +265,9 @@ async function readSnapshotFile(filePath: string): Promise<RuntimeSnapshot | nul
 
 export async function getRuntimeClusterStatus(): Promise<RuntimeClusterStatus> {
     const nowMs = Date.now();
-    const [allSnapshot, apiSnapshot, workerSnapshot, retentionSnapshot, offlineSnapshot, notifierSnapshot] = await Promise.all([
+    const [allSnapshot, apiSnapshot, retentionSnapshot, offlineSnapshot, notifierSnapshot] = await Promise.all([
         readSnapshotFile(getSnapshotFile('all')),
         readSnapshotFile(getSnapshotFile('api')),
-        readSnapshotFile(getSnapshotFile('worker')),
         readSnapshotFile(getSnapshotFile('retention')),
         readSnapshotFile(getSnapshotFile('agent-offline-monitor')),
         readSnapshotFile(getSnapshotFile('notifier')),
@@ -290,11 +275,6 @@ export async function getRuntimeClusterStatus(): Promise<RuntimeClusterStatus> {
 
     return {
         api: apiSnapshot ? toApiStatus(apiSnapshot, nowMs) : allSnapshot ? toApiStatus(allSnapshot, nowMs) : createEmptyApiStatus(),
-        worker: workerSnapshot
-            ? toRoleStatus(workerSnapshot, 'worker', nowMs)
-            : allSnapshot
-                ? toRoleStatus(allSnapshot, 'worker', nowMs)
-                : createEmptyRoleStatus(),
         retention: retentionSnapshot
             ? toRoleStatus(retentionSnapshot, 'retention', nowMs)
             : allSnapshot

@@ -3,12 +3,11 @@ import { z } from 'zod';
 export const isoDate = z.string().datetime();
 export const uuid = z.string().uuid();
 
-const serverRoleSchema = z.enum(['all', 'api', 'worker', 'retention', 'agent-offline-monitor', 'notifier']);
+const serverRoleSchema = z.enum(['all', 'api', 'retention', 'agent-offline-monitor', 'notifier']);
 
 const runtimeFlagsSchema = z.object({
     agentApiEnabled: z.boolean(),
     agentSseEnabled: z.boolean(),
-    builtinWorkerEnabled: z.boolean(),
 });
 
 const publicStatusCacheSchema = z.object({
@@ -21,19 +20,6 @@ const publicStatusCacheSchema = z.object({
     staleServeCount: z.number(),
     refreshInFlight: z.boolean(),
     lastError: z.string().nullable(),
-});
-
-const workerStatusSchema = z.object({
-    running: z.boolean(),
-    scheduledMonitors: z.number(),
-    syncLoopActive: z.boolean(),
-    lastRefreshAt: isoDate.nullable(),
-    lastRefreshDurationMs: z.number().nullable(),
-    lastRefreshError: z.string().nullable(),
-    lastCheckCompletedAt: isoDate.nullable(),
-    lastCheckMonitorId: uuid.nullable(),
-    lastCheckMonitorName: z.string().nullable(),
-    lastCheckError: z.string().nullable(),
 });
 
 const retentionStatusSchema = z.object({
@@ -99,7 +85,6 @@ export const runtimeHealthResponseSchema = z.object({
     serverRole: serverRoleSchema,
     runtime: runtimeFlagsSchema,
     services: z.object({
-        worker: workerStatusSchema,
         retention: retentionStatusSchema,
         agentOfflineMonitor: agentOfflineMonitorStatusSchema,
         notifier: notifierStatusSchema,
@@ -148,9 +133,6 @@ export const runtimeHealthResponseSchema = z.object({
             caches: z.object({
                 publicStatus: publicStatusCacheSchema,
             }).nullable(),
-        }),
-        worker: clusterProcessBaseSchema.extend({
-            status: workerStatusSchema.nullable(),
         }),
         retention: clusterProcessBaseSchema.extend({
             status: retentionStatusSchema.nullable(),

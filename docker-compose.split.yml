@@ -16,7 +16,6 @@ services:
       - ENABLE_AGENT_API=${ENABLE_AGENT_API:-true}
       - AGENT_SSE_ENABLED=${AGENT_SSE_ENABLED:-true}
       - BUILTIN_AGENT_ID=${BUILTIN_AGENT_ID:-}
-      - ENABLE_BUILTIN_WORKER=false
       - DB_INIT_ON_START=true
       - ALLOW_PRIVATE_MONITOR_TARGETS=${ALLOW_PRIVATE_MONITOR_TARGETS:-false}
       - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-}
@@ -52,7 +51,6 @@ services:
       - ENABLE_AGENT_API=${ENABLE_AGENT_API:-true}
       - AGENT_SSE_ENABLED=${AGENT_SSE_ENABLED:-true}
       - BUILTIN_AGENT_ID=${BUILTIN_AGENT_ID:-}
-      - ENABLE_BUILTIN_WORKER=false
       - DB_INIT_ON_START=false
       - ALLOW_PRIVATE_MONITOR_TARGETS=${ALLOW_PRIVATE_MONITOR_TARGETS:-false}
       - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-}
@@ -75,31 +73,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-
-  # Legacy builtin worker kept under the legacy-worker profile only for
-  # pre-soak rollback (PI-34); removed after the 24h soak completes.
-  worker:
-    profiles: ["legacy-worker"]
-    build:
-      context: .
-      dockerfile: ./server/Dockerfile
-    container_name: ${WORKER_CONTAINER_NAME:-uptime-server-worker}
-    restart: unless-stopped
-    environment:
-      - DATABASE_URL=file:/data/uptime.db
-      - JWT_SECRET=${JWT_SECRET}
-      - SERVER_ROLE=worker
-      - LOG_FORMAT=${LOG_FORMAT:-json}
-      - LOG_LEVEL=${LOG_LEVEL:-info}
-      - ENCRYPTION_KEY=${ENCRYPTION_KEY:-}
-      - DB_INIT_ON_START=false
-      - TELEGRAM_API_BASE_URL=${TELEGRAM_API_BASE_URL:-}
-      - TELEGRAM_TIMEOUT_MS=${TELEGRAM_TIMEOUT_MS:-5000}
-    volumes:
-      - db-data:/data
-    depends_on:
-      server:
-        condition: service_healthy
 
   retention:
     build:

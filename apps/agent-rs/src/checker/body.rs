@@ -1,4 +1,4 @@
-//! Response body model and assertions. Parity: `packages/checker/src/bodyAssertions.ts`
+//! Response body model and assertions. Ported from `packages/checker/src/bodyAssertions.ts`
 //! plus axios' default `transformResponse` (JSON-parse when possible).
 //!
 //! All string work is on UTF-16 code units with JavaScript JSON semantics

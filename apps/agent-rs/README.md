@@ -5,20 +5,26 @@ The remote agent of uptime-monitor-v2: one static binary that speaks the
 Docker. Target: small VPS and Raspberry Pi hosts.
 
 Status (2026-12-03): the only agent. Runs on `retzor-nl` (since 2026-12-01)
-and `ruvdsekb` (since 2026-12-02), and is replacing the control-plane builtin
-worker on `uptime-main` via `BUILTIN_AGENT_ID` (`systemd` service per
-`docs/operations/agent-deployment-kit.md`); release binaries come from GitHub
+and `ruvdsekb` (since 2026-12-02), and on the control-plane host `uptime-main`
+for monitors without an agent (since 2026-12-03, `BUILTIN_AGENT_ID`; `systemd`
+service per `docs/operations/agent-deployment-kit.md`); release binaries come from GitHub
 releases `agent-rs-v<version>` (`.github/workflows/agent-rs-release.yml`).
 
 Decision (owner, 2026-12-02 / 2026-12-03): the remote agent is Rust only. It
 started as a parity port of the TypeScript agent (`apps/agent`, removed on
 2026-12-02 after `ruvdsekb` switched; see git history for it). Under PI-34, the
 same binary also runs on the control-plane host for `agentId = null` monitors
-(`BUILTIN_AGENT_ID`); `packages/checker` and `ts_differential` stay until the
-24-hour production soak completes and Stage 2 removes the legacy builtin worker.
-Agent behaviour is no longer bound to TS parity: deliberate differences are
-listed below, and the differential test against the TS checker remains a
-regression guard for the check semantics both still share.
+(`BUILTIN_AGENT_ID`), and the server's builtin worker together with the TS
+checker (`packages/checker`) and the differential test against it were removed
+on 2026-12-03 (owner decision, soak waived). This crate is now the only check
+implementation; the parity fixtures in `tests/fixtures/parity/` pin the
+behaviour carried over from the TS checker, and the list below records where
+it deliberately differs from it.
+
+`src/jsjson.rs` and `src/jsfmt.rs` stay: they reproduce how the TS checker read
+JSON bodies, matched regexes and printed values, so existing monitors' body
+assertions and error texts keep their meaning. Removing them is a behaviour
+change for configured monitors, not a cleanup.
 
 Version: the crate version is the agent version reported as `agentVersion`; it
 must equal `CURRENT_AGENT_VERSION` in `packages/shared` and
@@ -27,7 +33,7 @@ merge, then push the tag `agent-rs-v<version>`.
 
 ## Layout and parity map
 
-| Rust | TypeScript reference (agent files: git history before 2026-12-02) |
+| Rust | TypeScript origin (removed; git history before 2026-12-02 for the agent, 2026-12-03 for the checker) |
 |---|---|
 | `src/config.rs` | `apps/agent/src/config.ts` (removed) |
 | `src/protocol.rs`, `src/crypto.rs` | `apps/agent/src/agentProtocol.ts` (removed) |
@@ -69,21 +75,17 @@ an x86_64 host or from the `agent-rs` CI job (artifact `uptime-agent-rs-x86_64`)
 
 ```bash
 cargo test                                            # unit, fixtures, local servers, binary e2e
-cargo test --test ts_differential -- --ignored        # needs node + `npm ci && npm run build:shared`
 AGENT_BIN=dist/aarch64/uptime-agent-rs cargo test --test runtime_mock -- --nocapture
 ```
 
-- `tests/parity_fixtures.rs` — the shared check fixtures in
-  `packages/checker/test/fixtures/parity/` (the TS checker asserts the same
-  files) and the protocol fixtures in `tests/fixtures/agent-protocol.json`;
+- `tests/parity_fixtures.rs` — the check fixtures in `tests/fixtures/parity/`
+  (moved from `packages/checker`, which asserted the same files) and the protocol fixtures in `tests/fixtures/agent-protocol.json`;
   also that the crate version equals `CURRENT_AGENT_VERSION`.
 - `tests/checker_local.rs` — HTTP/TCP/DNS/TLS checks against local servers
   (auth flows, cookie jar, redirects, retries and their timeout budget, gzip,
   certificate snapshots, DNS records from a local UDP server).
-- `tests/ts_differential.rs` — runs 64 scenarios through the real TS checker
-  build and through Rust against the same servers and compares results, the
-  requests each side sent, and retry timing. Only documented divergences may
-  differ.
+- `tests/ts_differential.rs` (removed 2026-12-03 with the TS checker) ran 64
+  scenarios through both checkers and compared results, requests and retry timing.
 - `tests/runtime_mock.rs`, `tests/runtime_limits.rs` — the binary against a mock
   control plane: jobs, SSE resync with `Last-Event-ID`, 503 backoff, heartbeat
   `RESYNC_JOBS`, batched results with failed POSTs retained, encrypted auth
@@ -101,8 +103,8 @@ AGENT_BIN=dist/aarch64/uptime-agent-rs cargo test --test runtime_mock -- --nocap
 ## Known differences from the TypeScript agent / TS checker
 
 Deliberate; each is either unavoidable or a fix of a TS defect that does not
-change the wire contract. Since the TS agent is gone, the ones about checks
-are now differences from the builtin worker (`packages/checker`).
+change the wire contract. Both TS implementations are gone (agent 2026-12-02,
+checker 2026-12-03); the list stays as the record of how behaviour changed.
 
 1. **TLS error texts.** rustls cannot tell a self-signed leaf from an unknown
    issuer, so it reports `unable to verify the first certificate` where Node
@@ -140,12 +142,12 @@ are now differences from the builtin worker (`packages/checker`).
     hosts file, no search domains, no cache — as c-ares `dns.resolve*`; timeouts
     and retry counts are hickory defaults (5 s × 2), not c-ares'.
 13. ~~Response time excludes retries~~ — no longer a difference: since PI-33
-    the TS checker used by the builtin worker also leaves out retried HTTP
+    the TS checker used by the builtin worker left out retried HTTP
     attempts and the 1/2/3 s delays (`onRetryOverhead` in
     `packages/checker/src/httpClient.ts`). Rule: `responseTimeMs` = wall time
     minus retried attempts and retry delays, for up and down results.
 14. ~~Fixed-rate scheduling~~ — no longer a difference: since PI-33 the builtin
-    worker uses the same fixed-rate slots (`nextSlot` in `server/src/worker.ts`).
+    worker used the same fixed-rate slots (`nextSlot` in the removed `server/src/worker.ts`).
     Rule: checks start every `intervalSeconds` from the planned start; a check
     that overruns skips the missed slots instead of running them in a burst.
 15. **Oversized responses are not retried** (since 2026-12-02): a body over

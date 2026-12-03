@@ -15,7 +15,6 @@ It is used to:
 
 The repository contains:
 - control-plane API and UI
-- builtin monitor worker
 - remote agent runtime
 - deployment and operational tooling
 - tests and CI for all major paths
@@ -39,8 +38,8 @@ As of 2026-06-11:
 - live remote agents run the native Rust agent and report their build version (`CURRENT_AGENT_VERSION` in `packages/shared`); historical revoked agent records may still exist in the control plane
 - public status page is live at `/status` with selected monitors, 24h uptime summary, and a derived incident timeline
 - HTTPS monitors can optionally track certificate expiry and emit warning/recovery notifications without marking the monitor `DOWN`
-- ordinary HTTP/HTTPS monitors can now send raw request bodies for body-capable methods, with parity between builtin worker and remote agents
-- monitors can now be configured as `HTTP`, `TCP`, or `DNS` with shared execution support across builtin worker and remote agents
+- ordinary HTTP/HTTPS monitors can now send raw request bodies for body-capable methods, executed by agents
+- monitors can now be configured as `HTTP`, `TCP`, or `DNS` executed by agents
 - monitors can now optionally carry a lightweight `serviceName` used for dashboard and public status grouping without introducing a separate service domain model
 - the first `Design System v1` rollout is complete and the authenticated UI plus `/status` now share one light `calm ops` visual language
 - agent UI supports register, rotate token, revoke, delete, and version visibility
@@ -141,7 +140,6 @@ Implemented in `server/` and `client/`.
 Supported modes:
 - `SERVER_ROLE=all`
 - `SERVER_ROLE=api`
-- `SERVER_ROLE=worker`
 - `SERVER_ROLE=retention`
 - `SERVER_ROLE=agent-offline-monitor`
 - `SERVER_ROLE=notifier` (notification outbox delivery; exactly one instance)
@@ -149,7 +147,7 @@ Supported modes:
 Current recommended production mode:
 - split runtime using `docker-compose.split.yml`
 - separate services for API, retention, agent-offline-monitor, notifier, and client
-- control-plane monitor checks (`agentId = null`) are transitioning from `SERVER_ROLE=worker` (kept temporarily under `profiles: ["legacy-worker"]` for pre-soak rollback) to a local `uptime-agent-rs` systemd service configured via `BUILTIN_AGENT_ID`
+- the server executes no checks: control-plane monitors (`agentId = null`) run in the local `uptime-agent-rs` systemd service on the control-plane host, named by `BUILTIN_AGENT_ID` (the builtin worker, `SERVER_ROLE=worker`, and the TS checker `packages/checker` were removed 2026-12-03, PI-34)
 - alert state and queued notifications live in the DB (`MonitorAlertState`, `NotificationOutbox`), not in process memory; producers only enqueue, the `notifier` role sends (`docs/architecture/system-overview.md`, "Notification Flow")
 
 ### Remote Agents
@@ -164,16 +162,16 @@ after `ruvdsekb` switched (PI-32). Releases: tag `agent-rs-v<version>` →
 Agent responsibilities:
 - bootstrap monitor jobs from `/api/agent/jobs`
 - subscribe to `/api/agent/stream`
-- execute checks with its own checker (`apps/agent-rs/src/checker/`), same check semantics as `packages/checker` used by the builtin worker
+- execute checks with its checker (`apps/agent-rs/src/checker/`), the only check implementation
 - buffer and batch result delivery to `/api/agent/results`
 - send heartbeat to `/api/agent/heartbeat`
 - report `agentVersion`
 - collect HTTPS certificate expiry metadata for monitors with SSL expiry monitoring enabled
 - execute configured raw request bodies for assigned `POST`/`PUT`/`PATCH`-style synthetic checks
-- execute `TCP` and `DNS` monitor jobs with the same shared checker contract used by the builtin worker
+- execute `TCP` and `DNS` monitor jobs
 
-Deliberate differences from the builtin worker's TS checker, decision and
-measurements: `apps/agent-rs/README.md`.
+Behaviour carried over from the former TS checker and the deliberate
+differences: `apps/agent-rs/README.md`.
 
 ## Production Topology
 
@@ -230,7 +228,7 @@ For visual review and screenshot-based feedback:
 - Validate env changes against `server/src/lib/env.ts` and `apps/agent-rs/src/config.rs`.
 - Keep API contracts aligned with `packages/shared` when appropriate.
 - Keep agent and server behavior aligned when touching heartbeat, jobs, results, or SSE.
-- Check semantics shared by the builtin worker (`packages/checker`) and `apps/agent-rs` change in both, with the shared parity fixtures (`packages/checker/test/fixtures/parity/`); `cargo test` and `npm run test:checker` assert the same files. Deliberate agent-only differences are listed in `apps/agent-rs/README.md`.
+- Check semantics live only in `apps/agent-rs/src/checker/`; the fixtures in `apps/agent-rs/tests/fixtures/parity/` pin the behaviour carried over from the removed TS checker (`cargo test`).
 - Keep docs current when touching runtime roles, routes, scripts, migrations, or deployment behavior.
 - Use `fastify.inject()` in server tests.
 - Preserve SQLite compatibility unless a deliberate migration plan is part of the task.
@@ -249,7 +247,7 @@ Review these carefully before touching them.
 - `server/src/services/notifications.ts`
 - `server/src/lib/crypto.ts`
 - `docker-compose.split.yml`
-- `packages/checker/src/index.ts`
+- `apps/agent-rs/src/checker/`
 - `deployment/agent/*`
 
 ## Current API Surface That Matters Most
@@ -324,8 +322,7 @@ Use the narrowest meaningful gate while iterating, then `npm run ci:local` befor
 | Changed area | Focused command |
 |---|---|
 | typed API/runtime/test contracts | `npm run check:contracts` |
-| shared checker logic | `npm run test:checker` |
-| native Rust agent (`apps/agent-rs`) | `cd apps/agent-rs && cargo test`; parity vs the TS checker: `cargo test --test ts_differential -- --ignored` (needs `npm run build:shared`) |
+| native Rust agent and checker (`apps/agent-rs`) | `cd apps/agent-rs && cargo test` |
 | server routes, services, or env | `npm run test:server` |
 | client UI or API wrappers | `npm run test:client && npm run lint:client` |
 | public status or deployed user flows | focused client test, then `CI=1 npm run test:e2e` when browser coverage is required |

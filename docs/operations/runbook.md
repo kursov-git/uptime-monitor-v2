@@ -12,7 +12,7 @@ Compose file:
 
 Characteristics:
 - `SERVER_ROLE=all`
-- includes local `agent` container
+- runs no checks: monitors need an agent (`BUILTIN_AGENT_ID` for unassigned ones)
 - easiest path for local or simple deployments
 - not the current recommended control-plane production layout
 
@@ -24,7 +24,6 @@ Compose file:
 Services:
 - `migrate` -> one-shot Prisma migrate + seed
 - `server` -> `SERVER_ROLE=api` (`BUILTIN_AGENT_ID` points `agentId = null` monitors at the local `uptime-agent-rs` systemd agent)
-- `worker` -> `SERVER_ROLE=worker` (gated behind `profiles: ["legacy-worker"]` solely for pre-soak rollback; do not run alongside the local agent with `BUILTIN_AGENT_ID` set)
 - `retention` -> `SERVER_ROLE=retention`
 - `agent-offline-monitor` -> `SERVER_ROLE=agent-offline-monitor` (`BUILTIN_AGENT_ID` matches `server`)
 - `notifier` -> `SERVER_ROLE=notifier` (sends queued notifications; exactly one)
@@ -38,9 +37,9 @@ Recommended defaults:
 - explicit `DATABASE_URL`
 - `TRUST_PROXY=true` when the API sits behind the `client` nginx reverse proxy
 - explicit edge allowlists once trusted operator/agent source ranges are known
-- keep `DB_INIT_ON_START=true` only for the one-shot `migrate` service; keep `DB_INIT_ON_START=false` for `server`, `worker`, `retention`, `agent-offline-monitor`, and `notifier` when using SQLite
+- keep `DB_INIT_ON_START=true` only for the one-shot `migrate` service; keep `DB_INIT_ON_START=false` for `server`, `retention`, `agent-offline-monitor`, and `notifier` when using SQLite
 - keep `server` behind `depends_on: migrate: condition: service_completed_successfully`
-- keep background roles behind `depends_on: server: condition: service_healthy` so split workers do not touch SQLite before the API is up
+- keep background roles behind `depends_on: server: condition: service_healthy` so split background roles do not touch SQLite before the API is up
 
 Workspace-host safety note:
 - use `/home/skris/code/uptime-monitor-v2` as the only local checkout
@@ -81,14 +80,13 @@ docker compose -f docker-compose.split.yml exec -T server \
 Interpretation:
 - `serverRole` shows the active role of the API container (`api` in split mode)
 - `status` top-level — `ok` when the API process itself is healthy
-- `runtime` — which subsystems are enabled in the current process (agentApiEnabled, agentSseEnabled, builtinWorkerEnabled)
-- `services.worker` / `services.retention` / `services.agentOfflineMonitor` — each reports `running: true|false` for the current process only; in split mode the API process correctly reports all three as `false`
-- `cluster.api` / `cluster.worker` / `cluster.retention` / `cluster.agentOfflineMonitor` — cross-process heartbeat snapshots:
+- `runtime` — which subsystems are enabled in the current process (agentApiEnabled, agentSseEnabled)
+- `services.retention` / `services.agentOfflineMonitor` / `services.notifier` — each reports `running: true|false` for the current process only; in split mode the API process correctly reports them as `false`
+- `cluster.api` / `cluster.retention` / `cluster.agentOfflineMonitor` / `cluster.notifier` — cross-process heartbeat snapshots:
   - `present: true` — the role's container has heartbeated recently
   - `fresh: true` — the heartbeat is within the freshness window
   - `hostname`, `pid`, `startedAt`, `updatedAt` — container identity and timing
-  - `cluster.worker.status.scheduledMonitors` — how many monitors the builtin worker is scheduling
-  - `cluster.worker.status.lastCheckMonitorId` / `lastCheckMonitorName` — most recent check target
+  - checks are not a server role any more: `localAgent` shows the `BUILTIN_AGENT_ID` agent (`status`, `agentVersion`, `lastSeen`)
   - `cluster.retention.status.lastRetentionDays` — current retention window (5 days in production)
   - `cluster.retention.status.lastDeletedCheckResults` — deletions in the last retention cycle
   - `cluster.retention.status.lastBusyRetryCount` — SQLite lock retries (non-zero means write contention)
@@ -108,7 +106,7 @@ SQLite note:
   - `foreign_keys=ON`
 - in split-runtime mode, Prisma migration + seed must run only from the dedicated one-shot `migrate` service; concurrent startup DB init from long-lived runtime containers can lock SQLite and create restart loops
 - in the current split compose, Prisma migration + seed are isolated in the one-shot `migrate` service; ordinary API restarts must not rerun Prisma
-- rollout order still matters: on SQLite, `migrate` must complete successfully, then the API container must become healthy, before `worker`, `retention`, `agent-offline-monitor`, and `notifier` are started or recreated
+- rollout order still matters: on SQLite, `migrate` must complete successfully, then the API container must become healthy, before `retention`, `agent-offline-monitor`, and `notifier` are started or recreated
 - retention cleanup now runs in smaller batches with bounded retry on temporary
   `SQLITE_BUSY` lock collisions
 - SSE paths are proxied separately from ordinary `/api/` traffic with:
@@ -148,7 +146,7 @@ If none is reachable, the alternative is a relay outside Russia and
 
 ### Notifications: queue and delivery
 
-Producers (API, worker, agent-offline-monitor) only write `NotificationOutbox`
+Producers (API, agent-offline-monitor) only write `NotificationOutbox`
 rows; the `notifier` container sends them. Flow and retry rules:
 `docs/architecture/system-overview.md`, "Notification Flow".
 
@@ -164,7 +162,7 @@ rows; the `notifier` container sends them. Flow and retry rules:
 - never run two `notifier` containers against one database: both would send
   the same row.
 - monitor alert state (`MonitorAlertState`) survives restarts; restarting
-  `server` or `worker` mid-outage does not resend DOWN and does not lose the
+  `server` mid-outage does not resend DOWN and does not lose the
   recovery.
 
 ### Prisma migrations
@@ -185,7 +183,7 @@ rows; the `notifier` container sends them. Flow and retry rules:
   established, see changelog 2026-12-02):
 
 ```bash
-docker compose -f docker-compose.split.yml stop worker retention agent-offline-monitor notifier server
+docker compose -f docker-compose.split.yml stop retention agent-offline-monitor notifier server
 docker run --rm --entrypoint sh -v uptime-monitor_db-data:/data -e DATABASE_URL=file:/data/uptime.db \
   -w /app/server uptime-monitor-migrate:latest -c 'npx prisma@5.22.0 migrate resolve --applied 20261202150000_init && npx prisma@5.22.0 migrate status'
 # expect "marked as applied" and "Database schema is up to date!", then:
@@ -202,7 +200,7 @@ docker compose -f docker-compose.split.yml up -d
 
 ### SQLite write contention
 
-Measured locally on 2026-12-02 with separate `api`, `worker`, and `notifier`
+Measured locally on 2026-12-02 with separate `api`, `worker` (removed since), and `notifier`
 processes on one SQLite file: when every agent result changed alert state
 (50 state changes per request, ~1 request/s, plus 5 builtin monitors flapping
 every second) writers starved each other past `busy_timeout` (P1008, expired
@@ -211,31 +209,27 @@ errors and p95 300 ms for `POST /api/agent/results`. Only state changes write
 (an unchanged monitor opens no transaction); a sustained flood of state
 changes is the case that needs Postgres or batching.
 
-### Control-Plane Local Agent Rollout & Rollback (PI-34)
+### Control-plane local agent (PI-34)
 
-Never run `uptime-server-worker` and the local `uptime-agent-rs` with `BUILTIN_AGENT_ID` active at the same time (every `agentId = null` monitor would be checked twice).
+Monitors without an agent (`agentId = null`) run in `uptime-agent-rs` on the
+control-plane host (systemd, `docs/operations/agent-deployment-kit.md`); the
+server sends them to the agent named by `BUILTIN_AGENT_ID` in
+`/root/uptime-monitor/.env` (read by `server` and `agent-offline-monitor`).
+The builtin worker and the TS checker were removed on 2026-12-03; rollout
+record: `docs/operations/changelog-operations.md`.
 
-Rollout order on `uptime-main`:
-1. Take a SQLite backup (`./scripts/backup-db.sh`).
-2. Deploy updated `server`, `agent-offline-monitor`, `retention`, `notifier`, and `client` with `BUILTIN_AGENT_ID` still unset (`worker` keeps checking `agentId = null` monitors).
-3. Register the `uptime-main` agent in the UI (`/agents`), install `uptime-agent-rs.service` on `uptime-main` (`MAIN_SERVER_URL=https://ping-agent.ru`, `ALLOW_PRIVATE_MONITOR_TARGETS=false` matching server, `ENCRYPTION_KEY_1` matching `ENCRYPTION_KEY`), and confirm it is `ONLINE` with `Loaded 0 jobs`.
-4. Stop and remove the legacy worker container: `docker compose -f docker-compose.split.yml stop worker && docker compose -f docker-compose.split.yml rm -f worker`.
-   (From this step through step 6, no executor runs `agentId = null` monitors; this brief check gap — roughly the duration of steps 4–6 — is the deliberate trade-off to prevent double checks, so execute steps 4–6 back-to-back.)
-5. Set `BUILTIN_AGENT_ID=<local-agent-uuid>` in `/root/uptime-monitor/.env` and recreate `server` and `agent-offline-monitor` (`docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor`).
-6. Wait until `server` is healthy (`docker compose -f docker-compose.split.yml ps server`), then restart `uptime-agent-rs` (`systemctl restart uptime-agent-rs`) so it immediately runs `bootstrap_jobs()` and loads the `agentId = null` monitors; verify `journalctl -u uptime-agent-rs` shows `Loaded N jobs` and `/health/runtime` shows `localAgent.status === "ONLINE"`.
-
-Observed in the 2026-12-03 rollout:
-- a restart before `server` is healthy makes the agent's initial `GET /api/agent/jobs` fail (`invalid JSON response`); the agent exits 1 and systemd restarts it after 5 s (`RestartSec`), so the cost is one restart, not an outage
-- the first heartbeat arrives ~30 s after the agent starts: until then a freshly registered agent stays `OFFLINE` in the DB even though `Loaded 0 jobs` is logged
-- do not bring the legacy worker back with `docker compose start worker`: it also starts the one-shot `migrate`, which fails on the locked SQLite while `server` runs and leaves `worker` stopped; use `docker start uptime-server-worker` for a container that exists, or the `up -d --no-deps` rollback below
-
-Pre-soak rollback:
-```bash
-systemctl stop uptime-agent-rs
-# Clear BUILTIN_AGENT_ID= in /root/uptime-monitor/.env
-docker compose -f docker-compose.split.yml up -d --no-deps server agent-offline-monitor
-docker compose -f docker-compose.split.yml --profile legacy-worker up -d --no-deps worker
-```
+- agent down: `systemctl status uptime-agent-rs`, `journalctl -u uptime-agent-rs -n 100`;
+  `/health/runtime` -> `localAgent.status`; an `AGENT_OFFLINE` alert fires as for any agent
+- after recreating `server`, wait until it is healthy before restarting the
+  agent: an agent that starts against an API that is not up exits 1 on the
+  initial `GET /api/agent/jobs` and systemd restarts it 5 s later (`RestartSec`)
+- a freshly started agent sends its first heartbeat after ~30 s; until then it
+  stays `OFFLINE` in the DB although `Loaded N jobs` is logged
+- moving control-plane checks to another agent: set `BUILTIN_AGENT_ID` to its
+  UUID, recreate `server` and `agent-offline-monitor` in the safe order below,
+  restart both agents. The API refuses to delete or revoke the configured agent (409)
+- `docker compose start <role>` also starts the one-shot `migrate` (dependency),
+  which fails on the locked SQLite while `server` runs; use `up -d --no-deps <role>`
 
 ### Compose health snapshot
 
@@ -271,12 +265,6 @@ docker compose -f docker-compose.split.yml ps
 docker compose -f docker-compose.split.yml restart server
 ```
 
-### Restart worker only
-
-```bash
-docker compose -f docker-compose.split.yml restart worker
-```
-
 ### Restart retention only
 
 ```bash
@@ -301,9 +289,9 @@ entrypoint retries `migrate deploy` and the seed on that error
 instead of stopping it. The order below still avoids the wait:
 
 ```bash
-docker compose -f docker-compose.split.yml stop worker retention agent-offline-monitor notifier
+docker compose -f docker-compose.split.yml stop retention agent-offline-monitor notifier
 docker compose -f docker-compose.split.yml up -d server            # migrate runs alone, then server
-docker compose -f docker-compose.split.yml up -d --no-deps worker retention agent-offline-monitor notifier
+docker compose -f docker-compose.split.yml up -d --no-deps retention agent-offline-monitor notifier
 ```
 
 `--no-deps` matters: a plain `up -d` of the background roles re-runs `migrate`
@@ -325,7 +313,7 @@ docker compose -f docker-compose.split.yml up -d --build
 Expected startup order:
 - `migrate` completes successfully
 - `server` becomes healthy
-- `worker`, `retention`, `agent-offline-monitor`, and `notifier` start
+- `retention`, `agent-offline-monitor`, and `notifier` start
 
 ## Claude Code SSH Operations
 
@@ -424,7 +412,7 @@ docker compose -f docker-compose.split.yml up -d --build client
 This is now a true client-only rollout path:
 - `client` no longer declares a compose dependency on `server`
 - rebuilding `client` should not recreate `uptime-server-api`
-- use full-stack `up -d --build` only when the API or worker images really changed
+- use full-stack `up -d --build` only when the server-image services really changed
 
 Example:
 
@@ -595,7 +583,7 @@ Current behavior:
 - intended for `POST`, `PUT`, and `PATCH`
 - hidden for `GET` and `HEAD`
 - stored as a plain string without extra serialization
-- executed consistently by the builtin worker and remote agents
+- executed by the agent (local or remote)
 
 Operator flow:
 1. Open or create an HTTP/HTTPS monitor.
@@ -649,8 +637,7 @@ HTTP checks now block these target categories by default:
 - cloud metadata endpoints
 
 This applies to:
-- builtin worker checks
-- remote agent checks
+- agent checks (local and remote)
 - monitor creation/update validation for obvious blocked targets
 
 The guard runs at three points of every check:
@@ -943,7 +930,7 @@ docker compose -f docker-compose.split.yml up -d --build
 If TLS state was not copied:
 
 ```bash
-docker compose -f docker-compose.split.yml up -d --build client certbot server worker retention agent-offline-monitor notifier
+docker compose -f docker-compose.split.yml up -d --build client certbot server retention agent-offline-monitor notifier
 ```
 
 Watch:

@@ -21,21 +21,8 @@ describe('RuntimeClusterStatus', () => {
             runtime: {
                 agentApiEnabled: true,
                 agentSseEnabled: true,
-                builtinWorkerEnabled: false,
             },
             services: {
-                worker: {
-                    running: false,
-                    scheduledMonitors: 0,
-                    syncLoopActive: false,
-                    lastRefreshAt: null,
-                    lastRefreshDurationMs: null,
-                    lastRefreshError: null,
-                    lastCheckCompletedAt: null,
-                    lastCheckMonitorId: null,
-                    lastCheckMonitorName: null,
-                    lastCheckError: null,
-                },
                 retention: {
                     running: false,
                     lastRunAt: null,
@@ -80,32 +67,19 @@ describe('RuntimeClusterStatus', () => {
             },
         }));
 
-        const workerPublisher = new RuntimeStatusPublisher('worker', () => ({
-            serverRole: 'worker',
+        const retentionPublisher = new RuntimeStatusPublisher('retention', () => ({
+            serverRole: 'retention',
             runtime: {
                 agentApiEnabled: true,
                 agentSseEnabled: true,
-                builtinWorkerEnabled: true,
             },
             services: {
-                worker: {
-                    running: true,
-                    scheduledMonitors: 2,
-                    syncLoopActive: true,
-                    lastRefreshAt: '2026-04-20T00:00:01.000Z',
-                    lastRefreshDurationMs: 12,
-                    lastRefreshError: null,
-                    lastCheckCompletedAt: '2026-04-20T00:00:02.000Z',
-                    lastCheckMonitorId: null,
-                    lastCheckMonitorName: 'Monitor A',
-                    lastCheckError: null,
-                },
                 retention: {
-                    running: false,
-                    lastRunAt: null,
-                    lastDurationMs: null,
-                    lastRetentionDays: null,
-                    lastDeletedCheckResults: 0,
+                    running: true,
+                    lastRunAt: '2026-04-20T00:00:01.000Z',
+                    lastDurationMs: 12,
+                    lastRetentionDays: 30,
+                    lastDeletedCheckResults: 7,
                     lastDeletedAuditLogs: 0,
                     lastDeletedNotificationHistory: 0,
                     lastDeleteBatchCount: 0,
@@ -145,26 +119,25 @@ describe('RuntimeClusterStatus', () => {
         }));
 
         await apiPublisher.start();
-        await workerPublisher.start();
+        await retentionPublisher.start();
 
         const cluster = await getRuntimeClusterStatus();
 
         expect(cluster.api.present).toBe(true);
         expect(cluster.api.sourceRole).toBe('api');
-        expect(cluster.api.runtime?.builtinWorkerEnabled).toBe(false);
-        expect(cluster.worker.present).toBe(true);
-        expect(cluster.worker.sourceRole).toBe('worker');
-        expect(cluster.worker.status).toMatchObject({
+        expect(cluster.api.runtime?.agentApiEnabled).toBe(true);
+        expect(cluster.retention.present).toBe(true);
+        expect(cluster.retention.sourceRole).toBe('retention');
+        expect(cluster.retention.status).toMatchObject({
             running: true,
-            scheduledMonitors: 2,
-            syncLoopActive: true,
-            lastCheckMonitorName: 'Monitor A',
+            lastRetentionDays: 30,
+            lastDeletedCheckResults: 7,
         });
-        expect(cluster.retention.present).toBe(false);
+        expect(cluster).not.toHaveProperty('worker');
         expect(cluster.agentOfflineMonitor.present).toBe(false);
         expect(cluster.notifier.present).toBe(false);
 
         await apiPublisher.stop();
-        await workerPublisher.stop();
+        await retentionPublisher.stop();
     });
 });

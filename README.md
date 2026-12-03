@@ -40,7 +40,7 @@ That means the repository is expected to preserve:
 - sends notifications through Telegram and Zulip
 - tracks audit history and notification history
 - supports remote execution through registered agents
-- supports control-plane execution when `agentId` is not assigned (`BUILTIN_AGENT_ID` local agent, or legacy builtin worker during transition)
+- supports control-plane execution when `agentId` is not assigned: the agent named by `BUILTIN_AGENT_ID` (the server itself runs no checks since 2026-12-03)
 - exposes one public status page at `/status` for a curated subset of monitors
 - supports lightweight service grouping for dashboard and public status readability
 - uses one light `calm ops` design language across authenticated pages and the public status page
@@ -51,7 +51,7 @@ Implemented and working:
 - split backend runtime via `SERVER_ROLE`
 - agent registration, token rotation, revocation, deletion, and version tracking
 - agent job bootstrap, SSE updates, heartbeats, and batched result ingestion
-- raw request-body support for synthetic `POST`/`PUT`/`PATCH` monitor checks across builtin worker and remote agents
+- raw request-body support for synthetic `POST`/`PUT`/`PATCH` monitor checks in agents
 - `TCP` checks using `tcp://host:port`
 - `DNS` checks using `dns://hostname` plus configurable record type
 - lightweight service grouping via optional monitor-level service names
@@ -76,7 +76,6 @@ Not yet implemented:
 client/                 React + Vite UI
 server/                 Fastify + Prisma backend
 apps/agent-rs/          Remote agent (native Rust, static binary)
-packages/checker/       Shared check engine
 packages/shared/        Shared types/constants
 deployment/agent/       systemd unit for the Rust agent
 docs/index.md           Documentation entry point
@@ -127,7 +126,6 @@ Default local endpoints:
 The backend supports these runtime roles:
 - `all`
 - `api`
-- `worker`
 - `retention`
 - `agent-offline-monitor`
 - `notifier` (delivers queued Telegram/Zulip notifications; run exactly one)
@@ -136,13 +134,12 @@ Development examples:
 
 ```bash
 npm --prefix server run dev:api
-npm --prefix server run dev:worker
 npm --prefix server run dev:retention
 npm --prefix server run dev:agent-offline-monitor
 npm --prefix server run dev:notifier
 ```
 
-With `api` + `worker` and no `notifier` (or `all`), notifications are queued in
+With `api` and no `notifier` (or `all`), notifications are queued in
 `NotificationOutbox` but not sent.
 
 Production recommendation:
@@ -154,7 +151,7 @@ Production recommendation:
 ### `docker-compose.yml`
 Legacy single-process compose.
 Includes:
-- one server container (builtin worker runs the checks)
+- one server container (runs no checks: register an agent and set `BUILTIN_AGENT_ID` for unassigned monitors)
 - one client container
 
 Good for:
@@ -166,7 +163,6 @@ Current recommended control-plane deployment.
 Includes:
 - `migrate` one-shot init job
 - `server` (`SERVER_ROLE=api`)
-- `worker` (legacy builtin worker under `profiles: ["legacy-worker"]` for pre-soak rollback only)
 - `retention`
 - `agent-offline-monitor`
 - `notifier`
@@ -179,8 +175,8 @@ Operational note:
 - the current supported deployment path is direct-to-live after local verification
 - split compose container names and published client binds are overridable through env vars only as future groundwork for an explicitly isolated staging stack
 - in split-runtime SQLite deployments, Prisma migration + seed now run in a dedicated one-shot `migrate` service before the API starts
-- `server`, `worker`, `retention`, `agent-offline-monitor`, and `notifier` should keep `DB_INIT_ON_START=false` so ordinary restarts do not rerun Prisma against a live SQLite file
-- background roles should also wait for `server` health before startup so the API is ready before worker/retention/offline processes start their loops
+- `server`, `retention`, `agent-offline-monitor`, and `notifier` should keep `DB_INIT_ON_START=false` so ordinary restarts do not rerun Prisma against a live SQLite file
+- background roles should also wait for `server` health before startup so the API is ready before retention/offline/notifier processes start their loops
 
 ## Environment Variables
 
@@ -207,7 +203,6 @@ Core startup variables defined and validated in `server/src/lib/env.ts`:
 | `ENABLE_AGENT_API` | no | default `true` |
 | `AGENT_SSE_ENABLED` | no | default `true` |
 | `BUILTIN_AGENT_ID` | no | optional UUID of the local control-plane agent receiving `agentId = null` monitors |
-| `ENABLE_BUILTIN_WORKER` | no | default `true` |
 | `ALLOW_PRIVATE_MONITOR_TARGETS` | no | boolean, default `false`; enables private/internal monitor targets intentionally |
 | `LOG_LEVEL` | no | default `info`, `warn` in tests |
 | `LOG_FORMAT` | no | `pretty` in dev, `json` in prod |
@@ -334,8 +329,7 @@ Use focused commands while iterating, then `npm run ci:local` before push.
 | Changed area | Focused command |
 |---|---|
 | typed API/runtime/test contracts | `npm run check:contracts` |
-| checker package | `npm run test:checker` |
-| agent (Rust) | `cd apps/agent-rs && cargo test`; vs the TS checker: `cargo test --test ts_differential -- --ignored` (needs `npm run build:shared`) |
+| agent (Rust) | `cd apps/agent-rs && cargo test` |
 | server code | `npm run test:server` |
 | client UI/API wrappers | `npm run test:client && npm run lint:client` |
 | public status or deployed UI flows | add `CI=1 npm run test:e2e` when browser coverage is required |

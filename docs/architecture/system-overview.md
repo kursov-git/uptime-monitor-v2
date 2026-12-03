@@ -13,16 +13,17 @@ The control plane lives in this repository and consists of:
 - Fastify API in `server/`
 - React UI in `client/`
 - SQLite database managed by Prisma
-- optional builtin scheduler worker
 - background services for retention and agent offline detection
 
 ### 2. Execution Plane
 
 The execution plane consists of remote agents built from `apps/agent-rs/`
-(native Rust; the TypeScript agent was removed on 2026-12-02, see
-`apps/agent-rs/README.md` for the decision and the deliberate differences from
-the builtin worker's checker).
+(native Rust; the TypeScript agent was removed on 2026-12-02, the builtin
+worker and the TypeScript checker on 2026-12-03, PI-34; see
+`apps/agent-rs/README.md`).
 Each agent pulls assigned monitor jobs from the control plane and reports results back.
+The server executes no checks itself: monitors without an agent (`agentId = null`)
+run in the agent named by `BUILTIN_AGENT_ID`, on the control-plane host in production.
 
 ## Main Components
 
@@ -30,7 +31,6 @@ Each agent pulls assigned monitor jobs from the control plane and reports result
 
 Key files:
 - `server/src/index.ts`
-- `server/src/worker.ts`
 - `server/src/routes/*.ts`
 - `server/src/services/*.ts`
 - `server/src/lib/*.ts`
@@ -43,7 +43,7 @@ Key responsibilities:
 - agent registration and lifecycle management
 - public monitor exposure and public status payload generation
 - agent jobs, heartbeat, results, SSE stream
-- builtin worker execution for unassigned monitors or single-process mode
+- routing unassigned monitors (`agentId = null`) to the `BUILTIN_AGENT_ID` agent
 - retention cleanup
 - agent offline reconciliation
 
@@ -79,16 +79,6 @@ Current UI rule:
 
 ### Shared Packages
 
-#### `packages/checker`
-Shared check engine used by:
-- builtin server worker
-- remote agent
-
-Current extra responsibility:
-- collect HTTPS certificate metadata when SSL expiry monitoring is enabled on a monitor
-- execute configured synthetic HTTP checks including raw request bodies for body-capable methods
-- execute `TCP` port checks and `DNS` record checks with the same result contract
-
 #### `packages/shared`
 Shared TypeScript types and constants used by:
 - client
@@ -102,7 +92,6 @@ The backend supports explicit runtime separation through `SERVER_ROLE`.
 Allowed values:
 - `all`
 - `api`
-- `worker`
 - `retention`
 - `agent-offline-monitor`
 - `notifier`
@@ -111,7 +100,6 @@ Allowed values:
 Single-process compatibility mode.
 Runs:
 - Fastify API
-- builtin worker if enabled
 - retention service
 - notification delivery
 - agent offline monitor if agent API enabled
@@ -121,10 +109,6 @@ Runs only:
 - Fastify API
 - health endpoints
 - route handlers
-
-### `worker`
-Runs only:
-- builtin check scheduler and executor
 
 ### `retention`
 Runs only:
@@ -160,7 +144,7 @@ Core entities:
 
 Important relationships:
 - `Monitor.agentId` is nullable
-  - `null` means "control plane" (executed by the local agent configured via `BUILTIN_AGENT_ID`, or the legacy builtin worker while the `legacy-worker` rollback path is kept)
+  - `null` means "control plane": executed by the agent configured via `BUILTIN_AGENT_ID`; without it nobody checks these monitors
   - non-null means assigned to a remote agent
 - `Monitor` also carries synthetic request configuration for ordinary HTTP/HTTPS checks:
   - `serviceName`
@@ -219,9 +203,9 @@ Important relationships:
    - lightweight service sections
    - per-monitor sparkline and incident strip
 
-### Control-Plane Execution (`BUILTIN_AGENT_ID` vs Legacy Builtin Worker)
+### Control-Plane Execution (`BUILTIN_AGENT_ID`)
 
-Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) move from the Node/TS `CheckWorker` (`SERVER_ROLE=worker`) to the native Rust agent (`uptime-agent-rs`) running on the control-plane host.
+Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) moved from the Node/TS `CheckWorker` (`SERVER_ROLE=worker`, removed with `packages/checker` the same day) to the native Rust agent (`uptime-agent-rs`) running on the control-plane host.
 
 #### Chosen Assignment Mechanism (`BUILTIN_AGENT_ID`)
 - `Monitor.agentId = null` keeps meaning "run on the control plane" in the database and UI (`Control Plane` option in the monitor form).
@@ -229,10 +213,10 @@ Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) move 
   - `GET /api/agent/jobs` returns both explicitly assigned monitors (`agentId = BUILTIN_AGENT_ID`) and unassigned monitors (`agentId = null`) to that agent only (other agents never receive `agentId = null` jobs).
   - `POST /api/agent/results` accepts results for `agentId = null` monitors from `BUILTIN_AGENT_ID` only and records `CheckResult.agentId = BUILTIN_AGENT_ID` and `Check source: <local-agent-name>` in monitor notifications.
   - Monitor create/update/toggle/delete endpoints route `monitor.upsert` / `monitor.delete` SSE events for `agentId = null` monitors to `BUILTIN_AGENT_ID` (and emit `monitor.delete` to the old executor + `monitor.upsert` to the new executor when switching between `null` and a remote agent).
-  - `agent-offline-monitor` and `POST /api/agent/heartbeat` include `agentId = null` monitors in `Assigned monitors` counts for `BUILTIN_AGENT_ID`, and `DELETE /api/agents/:id` blocks deleting the configured `BUILTIN_AGENT_ID`.
+  - `agent-offline-monitor` and `POST /api/agent/heartbeat` include `agentId = null` monitors in `Assigned monitors` counts for `BUILTIN_AGENT_ID`, and `DELETE /api/agents/:id` and `POST /api/agents/:id/revoke` refuse (409) the configured `BUILTIN_AGENT_ID`.
 - **Why chosen over the alternative (migrating `agentId = null` rows to a non-null local agent ID and making agent required in the form):**
   - Zero DB migration on production SQLite and zero disruption to existing monitor records or API/UI contracts.
-  - Pre-soak rollback is instant and non-destructive: stop `uptime-agent-rs`, clear `BUILTIN_AGENT_ID`, and start the `legacy-worker` compose profile without rewriting monitor rows.
+  - Switching the executor of all unassigned monitors is one setting (`BUILTIN_AGENT_ID`) instead of rewriting monitor rows.
 
 #### Control-Plane Agent Hosting (`systemd` vs Compose Service)
 - `uptime-agent-rs` runs on the control-plane host as a hardened `systemd` unit (`uptime-agent-rs.service` per `docs/operations/agent-deployment-kit.md`) rather than a container in `docker-compose.split.yml`.
@@ -240,27 +224,10 @@ Owner decision 2026-12-03 (PI-34): control-plane checks (`agentId = null`) move 
 - **T049 (`AGENT_ALLOWLIST`) compatibility:** the local agent connects to `MAIN_SERVER_URL=https://ping-agent.ru` through the `client` nginx edge, so enabling `AGENT_ALLOWLIST` must include the local host/bridge source IP observed by `uptime-client` nginx in addition to remote agent IPs.
 - **Target guardrail & encryption parity:** the local agent's `ALLOW_PRIVATE_MONITOR_TARGETS` must match the control-plane server's `ALLOW_PRIVATE_MONITOR_TARGETS` (currently `false`), and `ENCRYPTION_KEY_1` must match `ENCRYPTION_KEY`.
 
-#### Transition State (Pre-Soak vs Post-Soak)
-- Before the 24-hour production soak finishes on `uptime-main`, `server/src/worker.ts`, `SERVER_ROLE=worker`, `packages/checker`, and `ts_differential` remain in the repository (with `worker` gated behind `profiles: ["legacy-worker"]` in `docker-compose.split.yml`) solely for rollback. They are removed in Stage 2 after soak verification.
-
-### Builtin Worker Flow (Legacy Rollback Only)
-
-1. Server starts with builtin worker enabled.
-2. `CheckWorker` schedules active monitors with `agentId = null`.
-3. Each check uses `@uptime-monitor/checker` with the monitor's configured type and protocol-specific settings.
-4. For `HTTP` monitors, the checker uses the configured method, headers, and raw `requestBody` when the method allows a body.
-5. For `TCP` monitors, the checker attempts a socket connection to `tcp://host:port`.
-6. For `DNS` monitors, the checker resolves the configured `dnsRecordType` against `dns://hostname`.
-7. For HTTPS monitors with SSL expiry enabled, the checker also extracts certificate expiry metadata.
-8. Results are stored in `CheckResult`.
-9. The alert pipeline (`FlappingService`) updates `MonitorAlertState` and queues notifications (see "Notification Flow").
-10. UI receives updates through monitor APIs and SSE.
-
-Scheduling is fixed-rate, like the Rust agent: a monitor's checks start every
-`intervalSeconds` from the planned start, and a check that overruns skips the
-missed slots (`nextSlot` in `server/src/worker.ts`). `responseTimeMs` leaves
-out retried HTTP attempts and the delays before retries, for up and down
-results (`packages/checker`, same rule as `apps/agent-rs`).
+Execution steps are those of the remote agent flow below; scheduling is
+fixed-rate (`next_slot` in `apps/agent-rs/src/runtime.rs`) and
+`responseTimeMs` leaves out retried HTTP attempts and the delays before
+retries (`apps/agent-rs/README.md`).
 
 ### Remote Agent Flow
 
@@ -287,7 +254,7 @@ Code: `server/src/services/notifications.ts` (the one notification service),
 
 1. A producer changes state and queues the notification in the same DB
    transaction:
-   - monitor results (builtin worker or `POST /api/agent/results`) ->
+   - monitor results (`POST /api/agent/results`) ->
      `MonitorAlertState` -> `MONITOR_DOWN`, `MONITOR_RECOVERED`,
      `SSL_EXPIRING`, `SSL_RECOVERED`
    - `POST /api/agent/heartbeat` from an `OFFLINE` agent -> `AGENT_ONLINE`
@@ -314,7 +281,7 @@ through the same service, because the operator waits for the result.
 ### SSL Expiry Monitoring Flow
 
 1. Operator enables SSL expiry monitoring on an HTTPS monitor and chooses a threshold in days.
-2. Builtin worker or remote agent performs the ordinary HTTP/HTTPS check.
+2. The agent (local or remote) performs the ordinary HTTP/HTTPS check.
 3. If the target uses HTTPS, the checker reads the peer certificate metadata from the TLS socket.
 4. Result ingestion persists expiry date, remaining lifetime, issuer, and subject on the related `CheckResult`.
 5. Notification logic compares `sslDaysRemaining` to `Monitor.sslExpiryThresholdDays`.
@@ -329,7 +296,7 @@ through the same service, because the operator waits for the result.
    - raw request body
    - body assertion mode and value
 3. Validation treats the request body as a plain string and only performs JSON validation when headers explicitly declare `Content-Type: application/json`.
-4. Builtin worker or remote agent sends the request body exactly as configured; the checker does not JSON-stringify it a second time.
+4. The agent sends the request body exactly as configured; the checker does not JSON-stringify it a second time.
 5. `GET` and `HEAD` monitors do not carry request bodies and clear that field on save.
 6. Result evaluation continues to use the ordinary expected-status and body-assertion pipeline.
 
@@ -442,8 +409,8 @@ Behavior:
 - monitor `headers` (may carry tokens) are returned as-is only to an admin
   browser session; viewers and API keys get the header names with values
   masked as `****`
-- the builtin worker's browser SSE event `monitor_update` carries only
-  `{ id, lastCheck }`, not the monitor row
+- browser SSE carries no monitor rows; since the builtin worker was removed
+  (2026-12-03) nothing emits `monitor_update`, and the UI polls the monitor list
 
 ### JWT boundary
 - browser SSE uses the same session boundary as the rest of the web UI: auth cookie or bearer session token
@@ -471,13 +438,12 @@ It exists for internal process checks and should be edge-restricted in internet-
 Returns:
 - active server role
 - runtime feature flags
-- status of worker, retention, agent-offline-monitor, and notifier services inside the current process
+- status of retention, agent-offline-monitor, and notifier services inside the current process
 - `localAgent`: configured status of `BUILTIN_AGENT_ID` from the DB (`configured`, `agentId`, `name`, `status`, `agentVersion`, `lastSeen`, `revokedAt`)
 - aggregated split-runtime role presence/freshness under `cluster`
 - lightweight runtime telemetry for:
   - browser SSE connections
   - agent SSE connections
-  - recent worker scheduling/check activity
   - recent retention cleanup activity
   - recent agent-offline monitor activity
   - notification delivery: last sent/failed counts and the pending outbox size
@@ -500,13 +466,13 @@ Like `/health`, this endpoint is operationally useful but not intended to stay p
 
 ### Legacy single-process compose
 - file: `docker-compose.yml`
-- includes local `agent` container
+- one `SERVER_ROLE=all` process; it runs no checks, so monitors need an agent (set `BUILTIN_AGENT_ID` to it for unassigned ones)
 - useful for local/demo setups
 - not the current recommended production topology
 
 ### Current recommended control-plane deployment
 - file: `docker-compose.split.yml`
-- split services for API, worker, retention, agent-offline-monitor, notifier, and client
+- split services for API, retention, agent-offline-monitor, notifier, and client; checks run in agents
 - this is the current production pattern for the control plane
 - `client` rollouts are intentionally decoupled from the API container; `docker compose -f docker-compose.split.yml up -d --build client` should not recreate `server`
 
@@ -538,7 +504,7 @@ One pattern: the native Rust agent as a hardened systemd service.
 Do not violate these without explicit migration work.
 
 - one monitor has one executor at a time
-- `agentId = null` means control-plane execution (`BUILTIN_AGENT_ID` local agent; legacy builtin worker only when rolling back before Stage 2 cleanup)
+- `agentId = null` means control-plane execution by the `BUILTIN_AGENT_ID` agent
 - agent deletion must not destroy historical results
 - split runtime must remain supported
 - production env validation must fail early on bad config

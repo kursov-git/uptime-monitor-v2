@@ -19,7 +19,7 @@ describe('Docker Compose Smoke', () => {
 
         expect(compose).toContain('migrate:');
         expect(compose).toContain('SERVER_ROLE=api');
-        expect(compose).toContain('SERVER_ROLE=worker');
+        expect(compose).not.toContain('SERVER_ROLE=worker');
         expect(compose).toContain('SERVER_ROLE=retention');
         expect(compose).toContain('SERVER_ROLE=agent-offline-monitor');
         expect(compose).toContain('SERVER_ROLE=notifier');

@@ -34,23 +34,21 @@ describe('readServerEnv', () => {
             TRUST_PROXY: '1',
             ENABLE_AGENT_API: 'false',
             AGENT_SSE_ENABLED: '0',
-            ENABLE_BUILTIN_WORKER: 'yes',
             ALLOW_PRIVATE_MONITOR_TARGETS: 'true',
             LOG_FORMAT: 'json',
             LOG_LEVEL: 'debug',
-            SERVER_ROLE: 'worker',
+            SERVER_ROLE: 'notifier',
             BUILTIN_AGENT_ID: ' 11111111-1111-4111-8111-111111111111 ',
             CORS_ORIGINS: 'http://a.local, http://b.local',
         });
 
         expect(env.enableAgentApi).toBe(false);
         expect(env.agentSseEnabled).toBe(false);
-        expect(env.enableBuiltinWorker).toBe(true);
         expect(env.allowPrivateMonitorTargets).toBe(true);
         expect(env.trustProxy).toBe(true);
         expect(env.logFormat).toBe('json');
         expect(env.logLevel).toBe('debug');
-        expect(env.serverRole).toBe('worker');
+        expect(env.serverRole).toBe('notifier');
         expect(env.builtinAgentId).toBe('11111111-1111-4111-8111-111111111111');
         expect(env.jwtSecretUsesDefault).toBe(false);
         expect(env.corsOrigins).toEqual(['http://a.local', 'http://b.local']);

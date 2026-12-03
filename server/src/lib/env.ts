@@ -16,7 +16,6 @@ const rawEnvSchema = z.object({
     ENABLE_AGENT_API: z.string().optional(),
     AGENT_SSE_ENABLED: z.string().optional(),
     BUILTIN_AGENT_ID: z.string().optional(),
-    ENABLE_BUILTIN_WORKER: z.string().optional(),
     ALLOW_PRIVATE_MONITOR_TARGETS: z.string().optional(),
     LOG_LEVEL: z.enum(LOG_LEVELS).optional(),
     LOG_FORMAT: z.enum(LOG_FORMATS).optional(),
@@ -35,7 +34,6 @@ export interface ServerEnv {
     enableAgentApi: boolean;
     agentSseEnabled: boolean;
     builtinAgentId: string | null;
-    enableBuiltinWorker: boolean;
     allowPrivateMonitorTargets: boolean;
     logLevel: (typeof LOG_LEVELS)[number];
     logFormat: (typeof LOG_FORMATS)[number];
@@ -80,7 +78,6 @@ export function readServerEnv(source: NodeJS.ProcessEnv = process.env): ServerEn
         enableAgentApi: parseBoolEnv(raw.ENABLE_AGENT_API, true),
         agentSseEnabled: parseBoolEnv(raw.AGENT_SSE_ENABLED, true),
         builtinAgentId: parseOptionalUuidEnv(raw.BUILTIN_AGENT_ID, 'BUILTIN_AGENT_ID'),
-        enableBuiltinWorker: parseBoolEnv(raw.ENABLE_BUILTIN_WORKER, true),
         allowPrivateMonitorTargets: parseBoolEnv(raw.ALLOW_PRIVATE_MONITOR_TARGETS, false),
         logLevel: raw.LOG_LEVEL ?? (nodeEnv === 'test' ? 'warn' : 'info'),
         logFormat: raw.LOG_FORMAT ?? (nodeEnv === 'production' ? 'json' : 'pretty'),

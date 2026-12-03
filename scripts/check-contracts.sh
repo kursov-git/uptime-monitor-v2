@@ -4,7 +4,6 @@ set -euo pipefail
 paths=(
   server/src
   client/src
-  packages/checker/src
   packages/shared/src
 )
 

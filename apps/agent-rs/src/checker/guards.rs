@@ -1,4 +1,4 @@
-//! SSRF target filter. Parity: `packages/checker/src/targetGuards.ts`.
+//! SSRF target filter. Ported from `packages/checker/src/targetGuards.ts`.
 //!
 //! One deliberate difference: bracketed IPv6 literals in URLs (`http://[::1]/`)
 //! are checked as addresses. The TS guard passes `"[::1]"` to `net.isIP`, which

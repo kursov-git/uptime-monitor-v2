@@ -1,4 +1,4 @@
-//! Certificate expiry snapshot. Parity: `packages/checker/src/sslSnapshot.ts`.
+//! Certificate expiry snapshot. Ported from `packages/checker/src/sslSnapshot.ts`.
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -50,7 +50,7 @@ fn js_equal(a: &Value, b: &Value) -> bool {
 
 #[test]
 fn body_assertions_match_ts_fixtures() {
-    let fx = repo_file("packages/checker/test/fixtures/parity/body-assertions.json");
+    let fx = repo_file("apps/agent-rs/tests/fixtures/parity/body-assertions.json");
     let cases = fx["cases"].as_array().unwrap();
     assert!(cases.len() >= 30);
     for c in cases {
@@ -72,7 +72,7 @@ fn body_assertions_match_ts_fixtures() {
 
 #[test]
 fn url_and_address_reasons_match_ts_fixtures() {
-    let fx = repo_file("packages/checker/test/fixtures/parity/target-guards.json");
+    let fx = repo_file("apps/agent-rs/tests/fixtures/parity/target-guards.json");
     for c in fx["urlReasons"].as_array().unwrap() {
         let expected = c.get("expectedRust").unwrap_or(&c["expected"]);
         let got = blocked_target_reason_from_url(
@@ -107,7 +107,7 @@ impl HostLookup for MapLookup {
 
 #[tokio::test]
 async fn target_checks_match_ts_fixtures() {
-    let fx = repo_file("packages/checker/test/fixtures/parity/target-guards.json");
+    let fx = repo_file("apps/agent-rs/tests/fixtures/parity/target-guards.json");
     for c in fx["targetChecks"].as_array().unwrap() {
         let lookup = MapLookup(
             c["lookup"]
